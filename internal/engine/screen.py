@@ -2,6 +2,7 @@ import sys
 import os
 import pygame
 from internal.utils.constants import WIDTH, HEIGHT
+from internal.utils.build_config import is_android
 
 
 class _ScreenMeta(type):
@@ -253,6 +254,8 @@ class Screen(metaclass=_ScreenMeta):
         pygame.display.flip()
 
     def is_fullscreen(game):
+        if is_android():
+            return True
         env = game.env_config
         return env.get("fullscreen", False)
 
