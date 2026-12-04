@@ -1,6 +1,7 @@
 import pygame
 from internal.utils.constants import *
 from internal.resources.cache import ResourceCache
+from internal.utils.build_config import is_android
 
 
 class TitleScreen:
@@ -25,6 +26,8 @@ class TitleScreen:
         # Mensagem de instrução
         if game.joystick_connected:
             instruction_text = "Pressione um botão para iniciar"
+        elif is_android():
+            instruction_text = "Toque na tela para iniciar"
         else:
             instruction_text = "Pressione uma tecla para iniciar"
 

@@ -166,6 +166,9 @@ def _show_pygame_error_screen(error_text: str) -> None:
 
 
 def _run_game() -> None:
+    # Evitar que o acelerômetro do Android seja tratado como joystick pelo SDL2
+    os.environ.setdefault("SDL_ACCELEROMETER_AS_JOYSTICK", "0")
+
     # Inicializar pygame
     pygame.init()
 

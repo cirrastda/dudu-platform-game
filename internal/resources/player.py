@@ -341,7 +341,14 @@ class Player:
             if abs(joystick_x) < 0.1:
                 joystick_x = 0
 
-        # Movimento com teclado ou joystick
+        # Controles virtuais touch (mobile)
+        touch_state = (
+            game.touch_controls.get_state()
+            if game and hasattr(game, "touch_controls")
+            else {}
+        )
+
+        # Movimento com teclado, joystick ou touch
         left_defaults = [pygame.K_LEFT, pygame.K_a]
         right_defaults = [pygame.K_RIGHT, pygame.K_d]
         left_keys = getattr(getattr(game, "controls", {}), "get", lambda *_: [])("left") if game else []
@@ -356,9 +363,9 @@ class Player:
                 return any(keys[k] for k in key_list)
             except Exception:
                 return False
-        if _any_down(left_keys) or joystick_x < -0.1:
+        if _any_down(left_keys) or joystick_x < -0.1 or touch_state.get("left"):
             self.vel_x = -PLAYER_SPEED
-        elif _any_down(right_keys) or joystick_x > 0.1:
+        elif _any_down(right_keys) or joystick_x > 0.1 or touch_state.get("right"):
             self.vel_x = PLAYER_SPEED
         else:
             self.vel_x = 0
@@ -377,7 +384,7 @@ class Player:
         crouch_keys = getattr(getattr(game, "controls", {}), "get", lambda *_: [])("crouch") if game else []
         if not crouch_keys:
             crouch_keys = crouch_defaults
-        if _any_down(crouch_keys) or joystick_crouch:
+        if _any_down(crouch_keys) or joystick_crouch or touch_state.get("crouch"):
             if not self.is_crouching and self.on_ground:
                 # Começar a agachar
                 old_y = self.y
@@ -409,7 +416,7 @@ class Player:
         shoot_keys = getattr(getattr(game, "controls", {}), "get", lambda *_: [])("shoot") if game else []
         if not shoot_keys:
             shoot_keys = shoot_defaults
-        if _any_down(shoot_keys) or joystick_shoot:
+        if _any_down(shoot_keys) or joystick_shoot or touch_state.get("shoot"):
             shot_sound = self.shoot(bullet_image, game)
 
         # Pulo com setas/WASD ou botão/analógico do joystick
@@ -432,7 +439,7 @@ class Player:
         jump_keys = getattr(getattr(game, "controls", {}), "get", lambda *_: [])("jump") if game else []
         if not jump_keys:
             jump_keys = jump_defaults
-        want_jump = _any_down(jump_keys) or joystick_jump
+        want_jump = _any_down(jump_keys) or joystick_jump or bool(touch_state.get("jump"))
         press_jump = want_jump and not self.jump_was_down
         if press_jump:
             self.jump_buffer_frames_left = self.jump_buffer_max_frames

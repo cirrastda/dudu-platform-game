@@ -185,12 +185,26 @@ class Draw:
             game.screen.fill(BLACK)
             # Desenhar o vídeo de abertura
             game.video_player.draw(game.screen)
+            try:
+                from internal.utils.build_config import is_android
+                if is_android():
+                    skip_txt = game.menu_small_font.render("Toque na tela para pular", True, LIGHT_GRAY)
+                    game.screen.blit(skip_txt, skip_txt.get_rect(bottomright=(WIDTH - 24, HEIGHT - 20)))
+            except Exception:
+                pass
 
         elif game.state == GameState.ENDING_VIDEO:
             # Limpar a tela com fundo preto para evitar sobreposição
             game.screen.fill(BLACK)
             # Desenhar o vídeo de ending
             game.ending_video_player.draw(game.screen)
+            try:
+                from internal.utils.build_config import is_android
+                if is_android():
+                    skip_txt = game.menu_small_font.render("Toque na tela para pular", True, LIGHT_GRAY)
+                    game.screen.blit(skip_txt, skip_txt.get_rect(bottomright=(WIDTH - 24, HEIGHT - 20)))
+            except Exception:
+                pass
 
         elif game.state == GameState.MAIN_MENU:
             # Tela de menu com fundo do jogo
@@ -762,6 +776,10 @@ class Draw:
                 
                 # Texto
                 game.screen.blit(cheat_text, text_rect)
+
+            # Desenhar controles virtuais touch (mobile)
+            if hasattr(game, "touch_controls"):
+                game.touch_controls.draw(game.screen)
 
         elif game.state == GameState.GAME_OVER:
             # Usar fundo do cenário, explicitamente na surface do jogo

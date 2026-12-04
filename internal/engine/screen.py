@@ -54,6 +54,8 @@ class Screen(metaclass=_ScreenMeta):
 
                 # Criar tela real em fullscreen com resolução nativa
                 flags = pg.FULLSCREEN | getattr(pg, "DOUBLEBUF", 0)
+                if is_android():
+                    flags |= getattr(pg, "RESIZABLE", 0)
                 screen_manager.real_screen = pg.display.set_mode(
                     (screen_manager.screen_width, screen_manager.screen_height),
                     flags,
@@ -80,24 +82,17 @@ class Screen(metaclass=_ScreenMeta):
                 except Exception:
                     pass
 
-                # Calcular escalonamento mantendo proporção
-                scale_x = screen_manager.screen_width / screen_manager.game_width
-                scale_y = screen_manager.screen_height / screen_manager.game_height
+                # Usar o tamanho real da surface criada (corrige recorte inferior no Android/barras)
+                try:
+                    if hasattr(screen_manager.real_screen, "get_size"):
+                        rw, rh = screen_manager.real_screen.get_size()
+                        if rw > 0 and rh > 0:
+                            screen_manager.screen_width = rw
+                            screen_manager.screen_height = rh
+                except Exception:
+                    pass
 
-                # Usar o menor fator de escala para manter proporção
-                screen_manager.scale_x = screen_manager.scale_y = min(scale_x, scale_y)
-
-                # Calcular dimensões escaladas
-                scaled_width = int(screen_manager.game_width * screen_manager.scale_x)
-                scaled_height = int(screen_manager.game_height * screen_manager.scale_y)
-
-                # Calcular offset para centralizar
-                screen_manager.offset_x = (
-                    screen_manager.screen_width - scaled_width
-                ) // 2
-                screen_manager.offset_y = (
-                    screen_manager.screen_height - scaled_height
-                ) // 2
+                Screen._recalculate_layout(screen_manager)
 
                 # Criar surface do jogo - esta será a "tela" que todos os objetos usam
                 screen_manager.game_surface = pg.Surface(
@@ -190,8 +185,13 @@ class Screen(metaclass=_ScreenMeta):
             pygame.display.flip()
             return
 
-        # Se escala é 1:1, apenas blitar a surface base direto na tela real
-        if screen_manager.scale_x == 1.0 and screen_manager.scale_y == 1.0:
+        # Se escala é 1:1 e sem offset, apenas blitar a surface base direto na tela real
+        if (
+            screen_manager.scale_x == 1.0
+            and screen_manager.scale_y == 1.0
+            and screen_manager.offset_x == 0
+            and screen_manager.offset_y == 0
+        ):
             screen_manager.real_screen.blit(screen_manager.game_surface, (0, 0))
             pygame.display.flip()
             return
@@ -252,6 +252,41 @@ class Screen(metaclass=_ScreenMeta):
             scaled_surface, (screen_manager.offset_x, screen_manager.offset_y)
         )
         pygame.display.flip()
+
+    @staticmethod
+    def _recalculate_layout(screen_manager):
+        """Recalcula escala e offsets a partir das dimensões reais da tela."""
+        if screen_manager.screen_width <= 0 or screen_manager.screen_height <= 0:
+            return
+        scale_x = screen_manager.screen_width / screen_manager.game_width
+        scale_y = screen_manager.screen_height / screen_manager.game_height
+        screen_manager.scale_x = screen_manager.scale_y = min(scale_x, scale_y)
+        scaled_width = int(screen_manager.game_width * screen_manager.scale_x)
+        scaled_height = int(screen_manager.game_height * screen_manager.scale_y)
+        screen_manager.offset_x = (screen_manager.screen_width - scaled_width) // 2
+        screen_manager.offset_y = (screen_manager.screen_height - scaled_height) // 2
+
+    @staticmethod
+    def handle_resize(game, width: int, height: int):
+        """Atualiza layout quando o Android/janela redimensiona a surface."""
+        if not hasattr(game, "screen_manager") or width <= 0 or height <= 0:
+            return
+        sm = game.screen_manager
+        sm.screen_width = width
+        sm.screen_height = height
+        Screen._recalculate_layout(sm)
+
+    @staticmethod
+    def screen_to_game(game, sx: float, sy: float):
+        """Converte coordenadas da tela real (px) para coordenadas lógicas (WIDTH, HEIGHT)."""
+        if not hasattr(game, "screen_manager"):
+            return sx, sy
+        sm = game.screen_manager
+        scale_x = sm.scale_x if sm.scale_x > 0 else 1.0
+        scale_y = sm.scale_y if sm.scale_y > 0 else 1.0
+        gx = (sx - sm.offset_x) / scale_x
+        gy = (sy - sm.offset_y) / scale_y
+        return gx, gy
 
     def is_fullscreen(game):
         if is_android():

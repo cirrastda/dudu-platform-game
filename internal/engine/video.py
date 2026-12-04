@@ -56,6 +56,7 @@ class VideoPlayer:
 
         # Fallback com imagens estáticas
         self.fallback_images = []
+        self.fallback_rects = []
         self.fallback_mode = False
         self.fallback_index = 0
         self.fallback_delay = 4000  # 4000ms (4s) por imagem
@@ -197,6 +198,7 @@ class VideoPlayer:
         """Carregar vídeo alternativo usando imagens estáticas"""
         self.fallback_mode = True
         self.fallback_images = []
+        self.fallback_rects = []
 
         def try_load_series(base_dir, label):
             """Tenta carregar uma série de frames (png/jpg) em base_dir.
@@ -213,14 +215,23 @@ class VideoPlayer:
                 img_path = next((p for p in candidates if os.path.exists(p)), None)
                 if img_path:
                     try:
-                        img = pygame.image.load(img_path).convert_alpha()
+                        img = pygame.image.load(img_path)
+                        try:
+                            img = img.convert()
+                        except Exception:
+                            pass
                         img_rect = img.get_rect()
                         # Calcular rect de exibição para esta imagem e redimensionar
                         self._calculate_fallback_rect((img_rect.width, img_rect.height))
                         img = pygame.transform.smoothscale(
                             img, (self.video_rect.width, self.video_rect.height)
-                        ).convert_alpha()
+                        )
+                        try:
+                            img = img.convert()
+                        except Exception:
+                            pass
                         self.fallback_images.append(img)
+                        self.fallback_rects.append(self.video_rect.copy())
                         loaded += 1
                     except Exception as e:
                         print(
@@ -280,10 +291,11 @@ class VideoPlayer:
         if not self.fallback_images:
             self._calculate_fallback_rect((400, 300))
             black_surface = pygame.Surface(
-                (self.video_rect.width, self.video_rect.height), pygame.SRCALPHA
+                (self.video_rect.width, self.video_rect.height)
             )
             black_surface.fill((0, 0, 0))
-            self.fallback_images.append(black_surface.convert_alpha())
+            self.fallback_images.append(black_surface)
+            self.fallback_rects.append(self.video_rect.copy())
             print("Fallback: nenhuma imagem encontrada; usando tela preta")
 
         # Duração: 5s por imagem + 1s de fade entre pares
@@ -449,11 +461,16 @@ class VideoPlayer:
         if self.fallback_mode:
             # Desenhar imagem fallback com transição por esmaecimento
             if self.fallback_index < len(self.fallback_images):
+                cur_rect = (
+                    self.fallback_rects[self.fallback_index]
+                    if self.fallback_index < len(self.fallback_rects)
+                    else self.video_rect
+                )
                 elapsed = pygame.time.get_ticks() - self.last_fallback_time
                 if elapsed < self.fallback_delay or self.fallback_fade <= 0:
                     # Exibir imagem atual normalmente (centralizada e ajustada)
                     screen.blit(
-                        self.fallback_images[self.fallback_index], self.video_rect
+                        self.fallback_images[self.fallback_index], cur_rect
                     )
                 else:
                     # Crossfade entre imagem atual e próxima
@@ -473,27 +490,32 @@ class VideoPlayer:
                         if next_index < len(self.fallback_images)
                         else None
                     )
+                    next_rect = (
+                        self.fallback_rects[next_index]
+                        if next_index < len(self.fallback_rects)
+                        else cur_rect
+                    )
 
                     # Esmaecer imagem atual (fade-out)
                     alpha_cur = int(255 * (1.0 - t))
                     cur_img.set_alpha(alpha_cur)
-                    screen.blit(cur_img, self.video_rect)
+                    screen.blit(cur_img, cur_rect)
                     cur_img.set_alpha(255)
 
                     if next_img:
                         # Esmaecer imagem próxima (fade-in)
                         alpha_next = int(255 * t)
                         next_img.set_alpha(alpha_next)
-                        screen.blit(next_img, self.video_rect)
+                        screen.blit(next_img, next_rect)
                         next_img.set_alpha(255)
                     else:
                         # Sem próxima imagem: esmaecer para preto
                         black = pygame.Surface(
-                            (self.video_rect.width, self.video_rect.height)
+                            (cur_rect.width, cur_rect.height)
                         )
                         black.fill((0, 0, 0))
                         black.set_alpha(int(255 * t))
-                        screen.blit(black, self.video_rect)
+                        screen.blit(black, cur_rect)
         else:
             # Desenhar frame do vídeo
             if self.current_frame and self.video_rect:
@@ -550,4 +572,5 @@ class VideoPlayer:
 
         self.current_frame = None
         self.fallback_images.clear()
+        self.fallback_rects.clear()
         self.finished = False

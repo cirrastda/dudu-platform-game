@@ -2,6 +2,8 @@ import pygame
 from internal.engine.state import GameState
 from internal.engine.difficulty import Difficulty
 from internal.engine.level.level import Level
+from internal.engine.screen import Screen
+from internal.utils.constants import WIDTH, HEIGHT
 
 # Botões comuns de pause/start em diferentes controles
 # Xbox START=7, PS4 OPTIONS=9, Switch +=9, outros=6,8
@@ -12,12 +14,355 @@ class Events:
     def __init__(self, game):
         self.game = game
 
+    def _finger_to_game(self, event):
+        game = self.game
+        sm = getattr(game, "screen_manager", None)
+        rw = getattr(sm, "screen_width", WIDTH) or WIDTH
+        rh = getattr(sm, "screen_height", HEIGHT) or HEIGHT
+        return Screen.screen_to_game(game, event.x * rw, event.y * rh)
+
+    def _start_game_from_difficulty(self):
+        game = self.game
+        env = getattr(game, "env_config", {})
+        if game.difficulty_selected == 0:
+            game.difficulty = Difficulty.EASY
+        elif game.difficulty_selected == 2:
+            game.difficulty = Difficulty.HARD
+        else:
+            game.difficulty = Difficulty.NORMAL
+        (
+            game.extra_life_milestones,
+            game.extra_life_increment_after_milestones,
+        ) = game.get_extra_life_milestones_and_increment()
+        game.next_extra_life_score = game.extra_life_milestones[0]
+        game.extra_lives_earned = 0
+        if env.get("environment") == "development" and "initial-stage" in env:
+            try:
+                game.current_level = int(env["initial-stage"])
+                if game.current_level < 1 or game.current_level > 50:
+                    game.current_level = 1
+            except (ValueError, TypeError):
+                game.current_level = 1
+        else:
+            game.current_level = 1
+        game.score = 0
+        game.platforms_jumped.clear()
+        game.birds_dodged.clear()
+        game.player_name = ""
+        game.max_lives = game.get_initial_lives()
+        game.lives = game.max_lives
+        if hasattr(game, "collected_extra_life_levels"):
+            game.collected_extra_life_levels.clear()
+        if hasattr(game, "touch_controls"):
+            game.touch_controls.clear()
+        game.state = GameState.PLAYING
+        Level.init_level(game)
+        game.music.play_level_music(game, game.current_level)
+
+    def _activate_pause_option(self, idx):
+        game = self.game
+        if idx < 0 or idx >= len(game.pause_menu_options):
+            return
+        game.pause_selected = idx
+        sel = game.pause_menu_options[idx]
+        if sel == "Continuar":
+            game.state = GameState.PLAYING
+        elif sel == "Botões/Teclas":
+            game.options_selected = 0
+            game.previous_state_before_options = GameState.PAUSED
+            game.state = GameState.OPTIONS_CONTROLS
+        elif sel == "Áudio":
+            game.audio_selected = 0
+            game.previous_state_before_options = GameState.PAUSED
+            game.state = GameState.OPTIONS_AUDIO
+        elif sel == "Vídeo":
+            game.video_selected = 0
+            game.previous_state_before_options = GameState.PAUSED
+            game.state = GameState.OPTIONS_VIDEO
+        elif sel == "Acessibilidade":
+            game.access_selected = 0
+            game.previous_state_before_options = GameState.PAUSED
+            game.state = GameState.OPTIONS_ACCESSIBILITY
+        elif sel == "Sair":
+            game.confirm_dialog_type = "exit_to_menu"
+            game.confirm_selected = 0
+            game.state = GameState.CONFIRM_EXIT_TO_MENU
+
+    def _handle_pointer_down(self, gx: float, gy: float):
+        """Processa cliques/toques em menus e telas não-jogáveis em coordenadas lógicas."""
+        game = self.game
+        env = getattr(game, "env_config", {})
+
+        if game.state == GameState.SPLASH:
+            if env.get("environment", "production") == "development":
+                game.state = GameState.TITLE_SCREEN
+        elif game.state == GameState.TITLE_SCREEN:
+            game.state = GameState.OPENING_VIDEO
+            if game.video_player.load_video("videos/opening.mp4"):
+                game.video_player.start_playback()
+            else:
+                game.state = GameState.MAIN_MENU
+                if not game.music_started:
+                    game.music.play_menu_music(game)
+                    game.music_started = True
+        elif game.state == GameState.OPENING_VIDEO:
+            try:
+                game.video_player.cleanup()
+            except Exception:
+                pass
+            game.state = GameState.MAIN_MENU
+            if not game.music_started:
+                game.music.play_menu_music(game)
+                game.music_started = True
+        elif game.state == GameState.ENDING_VIDEO:
+            try:
+                game.ending_video_player.cleanup()
+            except Exception:
+                pass
+            game.state = GameState.FIM_SCREEN
+            game.fim_screen_timer = 0
+        elif game.state == GameState.MAIN_MENU:
+            menu_start_y = 300
+            for i in range(len(game.menu_options)):
+                hit_rect = pygame.Rect(WIDTH // 2 - 220, menu_start_y + i * 60 - 26, 440, 52)
+                if hit_rect.collidepoint(gx, gy):
+                    game.menu_selected = i
+                    game.handle_menu_selection()
+                    break
+        elif game.state == GameState.SELECT_DIFFICULTY:
+            start_y = 280
+            for i in range(len(game.difficulty_options)):
+                hit_rect = pygame.Rect(WIDTH // 2 - 220, start_y + i * 60 - 26, 440, 52)
+                if hit_rect.collidepoint(gx, gy):
+                    game.difficulty_selected = i
+                    self._start_game_from_difficulty()
+                    return
+            if gy >= HEIGHT - 130:
+                game.state = GameState.MAIN_MENU
+        elif game.state == GameState.PAUSED:
+            start_y = 260
+            for i in range(len(game.pause_menu_options)):
+                hit_rect = pygame.Rect(WIDTH // 2 - 220, start_y + i * 50 - 23, 440, 46)
+                if hit_rect.collidepoint(gx, gy):
+                    self._activate_pause_option(i)
+                    return
+        elif game.state == GameState.OPTIONS_MENU:
+            start_y = 260
+            for i in range(5):
+                hit_rect = pygame.Rect(WIDTH // 2 - 220, start_y + i * 50 - 23, 440, 46)
+                if hit_rect.collidepoint(gx, gy):
+                    game.options_selected = i
+                    if i == 0:
+                        game.previous_state_before_options = GameState.OPTIONS_MENU
+                        game.state = GameState.OPTIONS_CONTROLS
+                    elif i == 1:
+                        game.audio_selected = 0
+                        game.previous_state_before_options = GameState.OPTIONS_MENU
+                        game.state = GameState.OPTIONS_AUDIO
+                    elif i == 2:
+                        game.video_selected = 0
+                        game.previous_state_before_options = GameState.OPTIONS_MENU
+                        game.state = GameState.OPTIONS_VIDEO
+                    elif i == 3:
+                        game.access_selected = 0
+                        game.previous_state_before_options = GameState.OPTIONS_MENU
+                        game.state = GameState.OPTIONS_ACCESSIBILITY
+                    elif i == 4:
+                        game.state = GameState.MAIN_MENU
+                    return
+            if gy >= HEIGHT - 90:
+                game.state = GameState.MAIN_MENU
+        elif game.state == GameState.OPTIONS_AUDIO:
+            bar_w = 460
+            bar_x = WIDTH // 2 - bar_w // 2
+            if bar_x - 20 <= gx <= bar_x + bar_w + 20:
+                ratio = max(0.0, min(1.0, (gx - bar_x) / float(bar_w)))
+                if 240 <= gy <= 335:
+                    game.audio_selected = 0
+                    game.music_volume = ratio
+                    try:
+                        pygame.mixer.music.set_volume(game.music_volume)
+                        game._save_settings()
+                    except Exception:
+                        pass
+                    return
+                elif 340 <= gy <= 435:
+                    game.audio_selected = 1
+                    game.sound_effects.sound_volume = ratio
+                    try:
+                        for s in game.sound_effects.sound_effects.values():
+                            s.set_volume(game.sound_effects.sound_volume)
+                        game._save_settings()
+                    except Exception:
+                        pass
+                    return
+            if gy >= HEIGHT - 90:
+                game.state = game.previous_state_before_options or GameState.MAIN_MENU
+                game.previous_state_before_options = None
+        elif game.state == GameState.OPTIONS_VIDEO:
+            if pygame.Rect(WIDTH // 2 - 260, 245, 520, 48).collidepoint(gx, gy):
+                game.video_selected = 0
+            elif pygame.Rect(WIDTH // 2 - 260, 305, 520, 48).collidepoint(gx, gy):
+                game.video_selected = 1
+                try:
+                    game.env_config["fullscreen"] = not game.env_config.get("fullscreen", False)
+                    Screen.init(game)
+                    game._save_settings()
+                except Exception:
+                    pass
+            elif pygame.Rect(WIDTH // 2 - 260, 365, 520, 48).collidepoint(gx, gy):
+                game.video_selected = 2
+                try:
+                    game.visual_mode = "normal" if getattr(game, "visual_mode", "normal") == "8bit" else "8bit"
+                    game._save_settings()
+                except Exception:
+                    pass
+            elif gy >= HEIGHT - 90:
+                game.state = game.previous_state_before_options or GameState.MAIN_MENU
+                game.previous_state_before_options = None
+        elif game.state == GameState.OPTIONS_ACCESSIBILITY:
+            if pygame.Rect(WIDTH // 2 - 280, 255, 560, 48).collidepoint(gx, gy):
+                game.access_selected = 0
+                modes = ["none", "deuteranopia", "protanopia", "tritanopia"]
+                try:
+                    idx = modes.index(getattr(game, "colorblind_mode", "none"))
+                except Exception:
+                    idx = 0
+                game.colorblind_mode = modes[(idx + 1) % len(modes)]
+                try:
+                    game._save_settings()
+                except Exception:
+                    pass
+            elif pygame.Rect(WIDTH // 2 - 280, 315, 560, 48).collidepoint(gx, gy):
+                game.access_selected = 1
+                game.vibration_enabled = not getattr(game, "vibration_enabled", False)
+                try:
+                    game._save_settings()
+                except Exception:
+                    pass
+            elif gy >= HEIGHT - 90:
+                game.state = game.previous_state_before_options or GameState.MAIN_MENU
+                game.previous_state_before_options = None
+        elif game.state == GameState.OPTIONS_CONTROLS:
+            if gy >= HEIGHT - 90:
+                game.state = game.previous_state_before_options or GameState.MAIN_MENU
+                game.previous_state_before_options = None
+        elif game.state == GameState.CONFIRM_NEW_GAME:
+            if gx < WIDTH // 2:
+                try:
+                    game._clear_autosave()
+                except Exception:
+                    pass
+                game.current_level = 1
+                game.score = 0
+                game.platforms_jumped.clear()
+                game.birds_dodged.clear()
+                game.lives = game.max_lives
+                game.player_name = ""
+                game.state = GameState.SELECT_DIFFICULTY
+            else:
+                game.state = GameState.MAIN_MENU
+        elif game.state == GameState.CONFIRM_EXIT_TO_MENU:
+            if gx < WIDTH // 2:
+                game.state = GameState.MAIN_MENU
+            else:
+                game.state = GameState.PAUSED
+        elif game.state == GameState.GAME_OVER:
+            for i in range(len(game.game_over_options)):
+                hit_rect = pygame.Rect(WIDTH // 2 - 220, HEIGHT // 2 + i * 40 - 18, 440, 36)
+                if hit_rect.collidepoint(gx, gy):
+                    game.game_over_selected = i
+                    if i == 0:
+                        game.current_level = 1
+                        game.score = 0
+                        game.platforms_jumped.clear()
+                        game.birds_dodged.clear()
+                        game.lives = game.max_lives
+                        game.player_name = ""
+                        game.game_over_selected = 0
+                        if hasattr(game, "collected_extra_life_levels"):
+                            game.collected_extra_life_levels.clear()
+                        game.state = GameState.PLAYING
+                        Level.init_level(game)
+                        game.music.play_level_music(game, game.current_level)
+                    elif i == 1:
+                        game.previous_state_before_records = GameState.GAME_OVER
+                        game.state = GameState.RECORDS
+                    elif i == 2:
+                        game.state = GameState.MAIN_MENU
+                    return
+        elif game.state == GameState.DEMO_END_MESSAGE:
+            game.state = GameState.MAIN_MENU
+            game.current_level = 1
+            game.score = 0
+            game.lives = game.max_lives
+            game.platforms_jumped.clear()
+            game.birds_dodged.clear()
+            try:
+                game._clear_autosave()
+            except Exception:
+                pass
+        elif game.state == GameState.FIM_SCREEN:
+            game.state = GameState.CREDITS
+            game.credits_type = "ending"
+            game.music.play_music("credits")
+        elif game.state == GameState.CREDITS:
+            if game.credits_type == "menu":
+                game.state = GameState.MAIN_MENU
+        elif game.state == GameState.RECORDS:
+            game.state = game.previous_state_before_records or GameState.MAIN_MENU
+            game.previous_state_before_records = None
+        elif game.state == GameState.SHOW_RANKING:
+            game.state = getattr(game, "previous_state_before_ranking", None) or GameState.MAIN_MENU
+            game.previous_state_before_ranking = None
+        elif game.state == GameState.VICTORY:
+            game.state = GameState.MAIN_MENU
+
     def handle_events(self):
         game = self.game
         env = getattr(game, "env_config", {})
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 return False
+            elif event.type == getattr(pygame, "VIDEORESIZE", -1):
+                Screen.handle_resize(game, event.w, event.h)
+            elif event.type == getattr(pygame, "WINDOWSIZECHANGED", -1):
+                Screen.handle_resize(game, getattr(event, "x", 0), getattr(event, "y", 0))
+            elif event.type == pygame.FINGERDOWN:
+                gx, gy = self._finger_to_game(event)
+                if game.state == GameState.PLAYING and hasattr(game, "touch_controls"):
+                    action = game.touch_controls.handle_finger_down(event.finger_id, gx, gy)
+                    if action == "pause":
+                        game.touch_controls.clear()
+                        game.state = GameState.PAUSED
+                        game.pause_selected = 0
+                else:
+                    self._handle_pointer_down(gx, gy)
+            elif event.type == pygame.FINGERMOTION:
+                if game.state == GameState.PLAYING and hasattr(game, "touch_controls"):
+                    gx, gy = self._finger_to_game(event)
+                    game.touch_controls.handle_finger_motion(event.finger_id, gx, gy)
+            elif event.type == pygame.FINGERUP:
+                if hasattr(game, "touch_controls"):
+                    game.touch_controls.handle_finger_up(event.finger_id)
+            elif event.type == pygame.MOUSEBUTTONDOWN and getattr(event, "button", 1) == 1:
+                # Evitar disparo duplo quando SDL2 emula mouse a partir de toque
+                is_touch_mouse = getattr(event, "touch", False) or (
+                    getattr(event, "which", None) == getattr(pygame, "TOUCH_MOUSEID", -999)
+                )
+                if not is_touch_mouse:
+                    gx, gy = Screen.screen_to_game(game, event.pos[0], event.pos[1])
+                    if game.state == GameState.PLAYING and hasattr(game, "touch_controls") and game.touch_controls.enabled:
+                        action = game.touch_controls.handle_finger_down("mouse", gx, gy)
+                        if action == "pause":
+                            game.touch_controls.clear()
+                            game.state = GameState.PAUSED
+                            game.pause_selected = 0
+                    else:
+                        self._handle_pointer_down(gx, gy)
+            elif event.type == pygame.MOUSEBUTTONUP and getattr(event, "button", 1) == 1:
+                if hasattr(game, "touch_controls"):
+                    game.touch_controls.handle_finger_up("mouse")
             elif event.type == pygame.KEYDOWN:
                 try:
                     uni = event.unicode if hasattr(event, "unicode") else ""
