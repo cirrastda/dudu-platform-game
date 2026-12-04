@@ -30,6 +30,8 @@ class Screen(metaclass=_ScreenMeta):
         self.offset_x = 0
         self.offset_y = 0
         self.game_surface = None
+        self._scaled_surface = None
+        self._scaled_size = None
 
     def init(game):
         # Robust init: fall back to windowed mode on any error so tests can inspect set_mode calls
@@ -196,8 +198,27 @@ class Screen(metaclass=_ScreenMeta):
             pygame.display.flip()
             return
 
-        # Limpar tela real com preto
-        screen_manager.real_screen.fill((0, 0, 0))
+        # Limpar apenas faixas de letterbox (se existirem) em vez de preencher toda a tela
+        if screen_manager.offset_x > 0:
+            screen_manager.real_screen.fill(
+                (0, 0, 0),
+                (0, 0, screen_manager.offset_x, screen_manager.screen_height),
+            )
+            right_x = screen_manager.screen_width - screen_manager.offset_x
+            screen_manager.real_screen.fill(
+                (0, 0, 0),
+                (right_x, 0, screen_manager.offset_x, screen_manager.screen_height),
+            )
+        if screen_manager.offset_y > 0:
+            screen_manager.real_screen.fill(
+                (0, 0, 0),
+                (0, 0, screen_manager.screen_width, screen_manager.offset_y),
+            )
+            bottom_y = screen_manager.screen_height - screen_manager.offset_y
+            screen_manager.real_screen.fill(
+                (0, 0, 0),
+                (0, bottom_y, screen_manager.screen_width, screen_manager.offset_y),
+            )
 
         # Preparar surface para apresentação com filtros visuais e acessibilidade
         source_surface = screen_manager.game_surface
@@ -236,17 +257,36 @@ class Screen(metaclass=_ScreenMeta):
         except Exception:
             pass
 
-        # Escalar e desenhar a surface do jogo na tela real
-        scaled_width = int(screen_manager.game_width * screen_manager.scale_x)
-        scaled_height = int(screen_manager.game_height * screen_manager.scale_y)
+        # Escalar e desenhar a surface do jogo na tela real (reutilizando buffer para evitar alocação/convert por frame)
+        scaled_width = max(1, int(screen_manager.game_width * screen_manager.scale_x))
+        scaled_height = max(1, int(screen_manager.game_height * screen_manager.scale_y))
+        target_size = (scaled_width, scaled_height)
 
-        scaled_surface = pygame.transform.scale(
-            source_surface, (scaled_width, scaled_height)
-        )
-        try:
-            scaled_surface = scaled_surface.convert()
-        except Exception:
-            pass
+        dest_surf = getattr(screen_manager, "_scaled_surface", None)
+        if dest_surf is None or getattr(screen_manager, "_scaled_size", None) != target_size:
+            try:
+                dest_surf = pygame.Surface(target_size)
+                try:
+                    dest_surf = dest_surf.convert(screen_manager.real_screen)
+                except Exception:
+                    try:
+                        dest_surf = dest_surf.convert()
+                    except Exception:
+                        pass
+                screen_manager._scaled_surface = dest_surf
+                screen_manager._scaled_size = target_size
+            except Exception:
+                dest_surf = None
+
+        if dest_surf is not None:
+            try:
+                scaled_surface = pygame.transform.scale(
+                    source_surface, target_size, dest_surf
+                )
+            except Exception:
+                scaled_surface = pygame.transform.scale(source_surface, target_size)
+        else:
+            scaled_surface = pygame.transform.scale(source_surface, target_size)
 
         screen_manager.real_screen.blit(
             scaled_surface, (screen_manager.offset_x, screen_manager.offset_y)

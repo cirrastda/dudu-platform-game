@@ -32,6 +32,7 @@ class TouchControls:
         }
         self._font = None
         self._small_font = None
+        self._cached_surfaces = {}  # (action, is_pressed) -> Surface
 
     def _hit_test(self, gx: float, gy: float):
         """Retorna a ação correspondente às coordenadas lógicas (gx, gy), com margem de tolerância."""
@@ -82,6 +83,38 @@ class TouchControls:
             "shoot": "shoot" in pressed,
         }
 
+    def _build_button_cache(self):
+        """Pré-renderiza os botões nos estados normal e pressionado para zero alocação por frame."""
+        self._cached_surfaces.clear()
+        for action, rect in self.buttons.items():
+            label = self.labels[action]
+            font = self._small_font if len(label) > 2 else self._font
+            for is_pressed in (False, True):
+                surf = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
+                if action == "jump":
+                    base_color = (40, 170, 90, 165) if is_pressed else (30, 120, 70, 110)
+                    border_color = YELLOW if is_pressed else WHITE
+                elif action == "shoot":
+                    base_color = (200, 70, 50, 165) if is_pressed else (150, 45, 35, 110)
+                    border_color = YELLOW if is_pressed else WHITE
+                elif action == "pause":
+                    base_color = (70, 70, 90, 180) if is_pressed else (25, 25, 40, 120)
+                    border_color = WHITE
+                else:
+                    base_color = (60, 140, 220, 165) if is_pressed else (20, 60, 110, 110)
+                    border_color = CYAN if is_pressed else WHITE
+
+                try:
+                    pygame.draw.rect(surf, base_color, surf.get_rect(), border_radius=16)
+                    pygame.draw.rect(surf, (*border_color[:3], 190), surf.get_rect(), 2, border_radius=16)
+                except Exception:
+                    surf.fill(base_color)
+
+                text_surf = font.render(label, True, WHITE)
+                text_rect = text_surf.get_rect(center=(rect.width // 2, rect.height // 2))
+                surf.blit(text_surf, text_rect)
+                self._cached_surfaces[(action, is_pressed)] = surf
+
     def draw(self, screen) -> None:
         if not self.enabled:
             return
@@ -90,38 +123,13 @@ class TouchControls:
             try:
                 self._font = pygame.font.Font(None, 36)
                 self._small_font = pygame.font.Font(None, 24)
+                self._build_button_cache()
             except Exception:
                 return
 
         pressed = set(self.active_fingers.values())
 
         for action, rect in self.buttons.items():
-            is_pressed = action in pressed
-            surf = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
-
-            if action == "jump":
-                base_color = (40, 170, 90, 165) if is_pressed else (30, 120, 70, 110)
-                border_color = YELLOW if is_pressed else WHITE
-            elif action == "shoot":
-                base_color = (200, 70, 50, 165) if is_pressed else (150, 45, 35, 110)
-                border_color = YELLOW if is_pressed else WHITE
-            elif action == "pause":
-                base_color = (70, 70, 90, 180) if is_pressed else (25, 25, 40, 120)
-                border_color = WHITE
-            else:
-                base_color = (60, 140, 220, 165) if is_pressed else (20, 60, 110, 110)
-                border_color = CYAN if is_pressed else WHITE
-
-            try:
-                pygame.draw.rect(surf, base_color, surf.get_rect(), border_radius=16)
-                pygame.draw.rect(surf, (*border_color[:3], 190), surf.get_rect(), 2, border_radius=16)
-            except Exception:
-                surf.fill(base_color)
-
-            screen.blit(surf, rect.topleft)
-
-            label = self.labels[action]
-            font = self._small_font if len(label) > 2 else self._font
-            text_surf = font.render(label, True, WHITE)
-            text_rect = text_surf.get_rect(center=rect.center)
-            screen.blit(text_surf, text_rect)
+            btn_surf = self._cached_surfaces.get((action, action in pressed))
+            if btn_surf is not None:
+                screen.blit(btn_surf, rect.topleft)

@@ -321,3 +321,41 @@ def test_full_android_lifecycle_touch_flow(monkeypatch):
     monkeypatch.setattr(pygame.event, "get", lambda: [ev_pause])
     g.handle_events()
     assert g.state == GameState.PAUSED
+
+
+def test_screen_present_reuses_scaled_buffer_and_touch_cache(monkeypatch):
+    # Testar Screen.present() no desktop (is_android=False) com letterbox e escala != 1.0
+    monkeypatch.delenv("ANDROID_ARGUMENT", raising=False)
+    monkeypatch.delenv("ANDROID_PRIVATE", raising=False)
+    monkeypatch.delenv("P4A_BOOTSTRAP", raising=False)
+
+    sm = Screen()
+    sm.real_screen = pygame.Surface((1600, 900))
+    sm.game_surface = pygame.Surface((WIDTH, HEIGHT))
+    sm.screen_width = 1600
+    sm.screen_height = 900
+    Screen._recalculate_layout(sm)
+    game = types.SimpleNamespace(screen_manager=sm, visual_mode="normal", colorblind_mode="none")
+
+    Screen.present(game)
+    first_buf = sm._scaled_surface
+    assert first_buf is not None
+
+    Screen.present(game)
+    assert sm._scaled_surface is first_buf
+
+    # Desktop: TouchControls desativado não desenha nem constrói cache
+    tc_desktop = TouchControls()
+    assert tc_desktop.enabled is False
+    tc_desktop.draw(sm.game_surface)
+    assert tc_desktop._cached_surfaces == {}
+
+    # Mobile/habilitado: pré-renderiza 12 superfícies (6 botões x 2 estados) e reutiliza
+    monkeypatch.setenv("ENABLE_TOUCH_CONTROLS", "1")
+    tc_mobile = TouchControls()
+    assert tc_mobile.enabled is True
+    tc_mobile.draw(sm.game_surface)
+    assert len(tc_mobile._cached_surfaces) == 12
+    cached_ref = tc_mobile._cached_surfaces[("jump", False)]
+    tc_mobile.draw(sm.game_surface)
+    assert tc_mobile._cached_surfaces[("jump", False)] is cached_ref
