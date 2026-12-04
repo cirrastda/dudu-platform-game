@@ -77,10 +77,10 @@ class VideoPlayer:
         # Contexto do fallback: 'opening' (padrão) ou 'ending'
         self.fallback_context = "opening"
 
-        # Estado do player nativo Android (VideoView via pyjnius)
+        # Estado do player nativo Android (VideoView em Dialog via pyjnius)
         self.android_mode = False
         self.android_video_path = None
-        self._android_overlay = None
+        self._android_dialog = None
         self._android_video_view = None
         self._android_refs = []
 
@@ -328,13 +328,16 @@ class VideoPlayer:
         return True
 
     def _start_android_video(self):
-        """Inicia reprodução nativa de vídeo MP4 no Android via VideoView."""
+        """Inicia reprodução nativa de vídeo MP4 no Android via VideoView em Dialog isolado."""
         try:
             PythonActivity = autoclass("org.kivy.android.PythonActivity")
+            Dialog = autoclass("android.app.Dialog")
+            R_style = autoclass("android.R$style")
             RelativeLayout = autoclass("android.widget.RelativeLayout")
             LayoutParams = autoclass("android.widget.RelativeLayout$LayoutParams")
             VideoView = autoclass("android.widget.VideoView")
             Color = autoclass("android.graphics.Color")
+            View = autoclass("android.view.View")
             ViewGroupLayoutParams = autoclass("android.view.ViewGroup$LayoutParams")
 
             activity = PythonActivity.mActivity
@@ -374,6 +377,16 @@ class VideoPlayer:
                         player_ref._remove_android_overlay()
                     return True
 
+            class _OnCancel(PythonJavaClass):
+                __javainterfaces__ = ["android/content/DialogInterface$OnCancelListener"]
+                __javacontext__ = "app"
+
+                @java_method("(Landroid/content/DialogInterface;)V")
+                def onCancel(self, dialog):
+                    player_ref.finished = True
+                    player_ref.is_playing = False
+                    player_ref._remove_android_overlay()
+
             class _StartRunnable(PythonJavaClass):
                 __javainterfaces__ = ["java/lang/Runnable"]
                 __javacontext__ = "app"
@@ -381,6 +394,9 @@ class VideoPlayer:
                 @java_method("()V")
                 def run(self):
                     try:
+                        dialog = Dialog(activity, R_style.Theme_Black_NoTitleBar_Fullscreen)
+                        dialog.setCancelable(True)
+
                         layout = RelativeLayout(activity)
                         layout.setBackgroundColor(Color.BLACK)
 
@@ -395,24 +411,29 @@ class VideoPlayer:
                         on_comp = _OnCompletion()
                         on_err = _OnError()
                         on_touch = _OnTouch()
-                        player_ref._android_refs = [on_comp, on_err, on_touch, vv, layout]
+                        on_cancel = _OnCancel()
+                        player_ref._android_refs = [
+                            on_comp,
+                            on_err,
+                            on_touch,
+                            on_cancel,
+                            vv,
+                            layout,
+                            dialog,
+                        ]
 
                         vv.setOnCompletionListener(on_comp)
                         vv.setOnErrorListener(on_err)
                         vv.setOnTouchListener(on_touch)
                         layout.setOnTouchListener(on_touch)
+                        dialog.setOnCancelListener(on_cancel)
                         vv.setVideoPath(player_ref.android_video_path)
 
                         layout.addView(vv)
-                        activity.addContentView(
-                            layout,
-                            ViewGroupLayoutParams(
-                                ViewGroupLayoutParams.MATCH_PARENT,
-                                ViewGroupLayoutParams.MATCH_PARENT,
-                            ),
-                        )
-                        player_ref._android_overlay = layout
+                        dialog.setContentView(layout)
+                        player_ref._android_dialog = dialog
                         player_ref._android_video_view = vv
+                        dialog.show()
                         vv.start()
                     except Exception as e:
                         print(f"[VideoPlayer] Falha ao iniciar VideoView: {e}")
@@ -432,11 +453,12 @@ class VideoPlayer:
             return False
 
     def _remove_android_overlay(self):
-        """Remove a overlay do VideoView da Activity na UI thread."""
+        """Fecha o Dialog do VideoView na UI thread sem interferir na surface do SDL2."""
         if not ANDROID_VIDEO_AVAILABLE:
             return
         try:
             PythonActivity = autoclass("org.kivy.android.PythonActivity")
+            View = autoclass("android.view.View")
             activity = PythonActivity.mActivity
             player_ref = self
 
@@ -452,15 +474,18 @@ class VideoPlayer:
                                 player_ref._android_video_view.stopPlayback()
                             except Exception:
                                 pass
-                            player_ref._android_video_view = None
-                        if player_ref._android_overlay is not None:
                             try:
-                                parent = player_ref._android_overlay.getParent()
-                                if parent is not None:
-                                    parent.removeView(player_ref._android_overlay)
+                                player_ref._android_video_view.setVisibility(View.GONE)
                             except Exception:
                                 pass
-                            player_ref._android_overlay = None
+                            player_ref._android_video_view = None
+                        if player_ref._android_dialog is not None:
+                            try:
+                                if player_ref._android_dialog.isShowing():
+                                    player_ref._android_dialog.dismiss()
+                            except Exception:
+                                pass
+                            player_ref._android_dialog = None
                         player_ref._android_refs.clear()
                     except Exception:
                         pass
