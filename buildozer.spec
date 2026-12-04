@@ -24,7 +24,7 @@ version = 0.0.3
 # (list) Application requirements
 # Apenas dependências compatíveis com python-for-android (Pygame via SDL2)
 # Python 3.10.12 + p4a v2024.01.21 garantem compatibilidade do header longintrepr.h com pygame
-requirements = python3==3.10.12,hostpython3==3.10.12,pygame
+requirements = python3==3.10.12,hostpython3==3.10.12,pygame,pyjnius
 
 # (str) Icon of the application
 icon.filename = %(source.dir)s/imagens/icones/icon_desktop_new.png

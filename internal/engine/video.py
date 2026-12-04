@@ -9,9 +9,16 @@ import threading
 
 MOVIEPY_AVAILABLE = False
 VideoFileClip = None
-# No Android (python-for-android), MoviePy/ffmpeg não compila de forma nativa;
-# utilizamos diretamente o modo compatível em Pygame (sequência de imagens + pygame.mixer.music).
-if not is_android():
+ANDROID_VIDEO_AVAILABLE = False
+# No Android (python-for-android), usamos reprodução nativa via pyjnius (VideoView);
+# no desktop, usamos MoviePy.
+if is_android():
+    try:
+        from jnius import autoclass, PythonJavaClass, java_method
+        ANDROID_VIDEO_AVAILABLE = True
+    except Exception as e:
+        print(f"pyjnius não disponível para vídeo nativo no Android: {e}")
+else:
     try:
         from moviepy import VideoFileClip as _VFC
         VideoFileClip = _VFC
@@ -70,6 +77,13 @@ class VideoPlayer:
         # Contexto do fallback: 'opening' (padrão) ou 'ending'
         self.fallback_context = "opening"
 
+        # Estado do player nativo Android (VideoView via pyjnius)
+        self.android_mode = False
+        self.android_video_path = None
+        self._android_overlay = None
+        self._android_video_view = None
+        self._android_refs = []
+
     def load_video(self, video_path):
         """Carregar vídeo para reprodução usando moviepy"""
         try:
@@ -108,6 +122,13 @@ class VideoPlayer:
             if not os.path.exists(full_path):
                 print(f"Arquivo de vídeo não encontrado: {full_path}")
                 return self.load_fallback_video()
+
+            # No Android, reproduzir o .mp4 nativamente via VideoView (pyjnius)
+            if is_android() and ANDROID_VIDEO_AVAILABLE:
+                self.android_mode = True
+                self.android_video_path = full_path
+                self.fallback_mode = False
+                return True
 
             # Tentar carregar com moviepy se disponível
             if MOVIEPY_AVAILABLE:
@@ -306,12 +327,163 @@ class VideoPlayer:
         print(f"Modo fallback ativado com {len(self.fallback_images)} imagens")
         return True
 
+    def _start_android_video(self):
+        """Inicia reprodução nativa de vídeo MP4 no Android via VideoView."""
+        try:
+            PythonActivity = autoclass("org.kivy.android.PythonActivity")
+            RelativeLayout = autoclass("android.widget.RelativeLayout")
+            LayoutParams = autoclass("android.widget.RelativeLayout$LayoutParams")
+            VideoView = autoclass("android.widget.VideoView")
+            Color = autoclass("android.graphics.Color")
+            ViewGroupLayoutParams = autoclass("android.view.ViewGroup$LayoutParams")
+
+            activity = PythonActivity.mActivity
+            player_ref = self
+
+            class _OnCompletion(PythonJavaClass):
+                __javainterfaces__ = ["android/media/MediaPlayer$OnCompletionListener"]
+                __javacontext__ = "app"
+
+                @java_method("(Landroid/media/MediaPlayer;)V")
+                def onCompletion(self, mp):
+                    player_ref.finished = True
+                    player_ref.is_playing = False
+                    player_ref._remove_android_overlay()
+
+            class _OnError(PythonJavaClass):
+                __javainterfaces__ = ["android/media/MediaPlayer$OnErrorListener"]
+                __javacontext__ = "app"
+
+                @java_method("(Landroid/media/MediaPlayer;II)Z")
+                def onError(self, mp, what, extra):
+                    print(f"[VideoPlayer] Android VideoView erro: what={what}, extra={extra}")
+                    player_ref.finished = True
+                    player_ref.is_playing = False
+                    player_ref._remove_android_overlay()
+                    return True
+
+            class _OnTouch(PythonJavaClass):
+                __javainterfaces__ = ["android/view/View$OnTouchListener"]
+                __javacontext__ = "app"
+
+                @java_method("(Landroid/view/View;Landroid/view/MotionEvent;)Z")
+                def onTouch(self, view, event):
+                    if event.getAction() == 0:  # ACTION_DOWN: toque para pular vídeo
+                        player_ref.finished = True
+                        player_ref.is_playing = False
+                        player_ref._remove_android_overlay()
+                    return True
+
+            class _StartRunnable(PythonJavaClass):
+                __javainterfaces__ = ["java/lang/Runnable"]
+                __javacontext__ = "app"
+
+                @java_method("()V")
+                def run(self):
+                    try:
+                        layout = RelativeLayout(activity)
+                        layout.setBackgroundColor(Color.BLACK)
+
+                        vv = VideoView(activity)
+                        vv_params = LayoutParams(
+                            ViewGroupLayoutParams.MATCH_PARENT,
+                            ViewGroupLayoutParams.MATCH_PARENT,
+                        )
+                        vv_params.addRule(RelativeLayout.CENTER_IN_PARENT, RelativeLayout.TRUE)
+                        vv.setLayoutParams(vv_params)
+
+                        on_comp = _OnCompletion()
+                        on_err = _OnError()
+                        on_touch = _OnTouch()
+                        player_ref._android_refs = [on_comp, on_err, on_touch, vv, layout]
+
+                        vv.setOnCompletionListener(on_comp)
+                        vv.setOnErrorListener(on_err)
+                        vv.setOnTouchListener(on_touch)
+                        layout.setOnTouchListener(on_touch)
+                        vv.setVideoPath(player_ref.android_video_path)
+
+                        layout.addView(vv)
+                        activity.addContentView(
+                            layout,
+                            ViewGroupLayoutParams(
+                                ViewGroupLayoutParams.MATCH_PARENT,
+                                ViewGroupLayoutParams.MATCH_PARENT,
+                            ),
+                        )
+                        player_ref._android_overlay = layout
+                        player_ref._android_video_view = vv
+                        vv.start()
+                    except Exception as e:
+                        print(f"[VideoPlayer] Falha ao iniciar VideoView: {e}")
+                        player_ref.finished = True
+                        player_ref.is_playing = False
+
+            start_runnable = _StartRunnable()
+            self._android_refs.append(start_runnable)
+            try:
+                pygame.mixer.music.stop()
+            except Exception:
+                pass
+            activity.runOnUiThread(start_runnable)
+            return True
+        except Exception as e:
+            print(f"[VideoPlayer] Erro no setup Android VideoView: {e}")
+            return False
+
+    def _remove_android_overlay(self):
+        """Remove a overlay do VideoView da Activity na UI thread."""
+        if not ANDROID_VIDEO_AVAILABLE:
+            return
+        try:
+            PythonActivity = autoclass("org.kivy.android.PythonActivity")
+            activity = PythonActivity.mActivity
+            player_ref = self
+
+            class _RemoveRunnable(PythonJavaClass):
+                __javainterfaces__ = ["java/lang/Runnable"]
+                __javacontext__ = "app"
+
+                @java_method("()V")
+                def run(self):
+                    try:
+                        if player_ref._android_video_view is not None:
+                            try:
+                                player_ref._android_video_view.stopPlayback()
+                            except Exception:
+                                pass
+                            player_ref._android_video_view = None
+                        if player_ref._android_overlay is not None:
+                            try:
+                                parent = player_ref._android_overlay.getParent()
+                                if parent is not None:
+                                    parent.removeView(player_ref._android_overlay)
+                            except Exception:
+                                pass
+                            player_ref._android_overlay = None
+                        player_ref._android_refs.clear()
+                    except Exception:
+                        pass
+
+            rm_runnable = _RemoveRunnable()
+            self._android_refs.append(rm_runnable)
+            activity.runOnUiThread(rm_runnable)
+        except Exception:
+            pass
+
     def start_playback(self):
         """Iniciar reprodução do vídeo"""
         if not self.is_playing:
             self.is_playing = True
             self.finished = False
             self.start_time = time.time()
+
+            if self.android_mode and ANDROID_VIDEO_AVAILABLE:
+                if self._start_android_video():
+                    return
+                # Se falhar ao iniciar VideoView nativo, degradar para fallback de imagens
+                self.android_mode = False
+                self.load_fallback_video()
 
             if self.fallback_mode:
                 self.fallback_index = 0
@@ -408,6 +580,10 @@ class VideoPlayer:
     def update(self):
         """Atualizar o estado do vídeo"""
         if not self.is_playing:
+            return
+
+        if self.android_mode:
+            # VideoView nativo gerencia frames/áudio na UI thread; callbacks marcam finished
             return
 
         if self.fallback_mode:
@@ -524,6 +700,9 @@ class VideoPlayer:
     def stop(self):
         """Parar reprodução do vídeo"""
         self.is_playing = False
+
+        if self.android_mode:
+            self._remove_android_overlay()
 
         # Parar áudio se estiver tocando
         if self.audio_thread and self.audio_thread.is_alive():

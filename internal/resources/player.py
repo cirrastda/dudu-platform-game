@@ -476,20 +476,25 @@ class Player:
         self.was_on_ground = self.on_ground
         self.on_ground = False
 
-        for platform in platforms:
-            if self.rect.colliderect(platform.rect):
-                # Colisão por cima (jogador pousando na plataforma) - com tolerância de 3px
-                if self.vel_y > 0 and self.y <= platform.y + 3:
-                    self.y = platform.y - self.height
-                    # Detectar se acabou de pousar (estava caindo e agora parou)
-                    if self.prev_vel_y > 0:
-                        self.just_landed = True
-                        self.landed_platform_id = platform.id
-                    self.vel_y = 0
-                    self.on_ground = True
-                    self.rect.y = self.y
-                    # Reset dos saltos disponíveis
-                    self.remaining_jumps = 2 if self.double_jump_enabled else 1
+        # Incluir 1px abaixo dos pés para detectar apoio contínuo mesmo quando vel_y < 1px
+        self.rect.height = self.height + 1
+        try:
+            for platform in platforms:
+                if self.rect.colliderect(platform.rect):
+                    # Colisão por cima (jogador pousando na plataforma) - com tolerância de 3px
+                    if self.vel_y > 0 and self.y <= platform.y + 3:
+                        self.y = platform.y - self.height
+                        # Detectar se acabou de pousar (estava caindo e agora parou)
+                        if self.prev_vel_y > 0:
+                            self.just_landed = True
+                            self.landed_platform_id = platform.id
+                        self.vel_y = 0
+                        self.on_ground = True
+                        self.rect.y = self.y
+                        # Reset dos saltos disponíveis
+                        self.remaining_jumps = 2 if self.double_jump_enabled else 1
+        finally:
+            self.rect.height = self.height
 
         # Atualizar coyote time baseado no contato com o chão
         if self.on_ground:
