@@ -145,10 +145,10 @@ def test_konami_code_joystick_grants_99_lives(monkeypatch):
     g.joystick.axes[0] = 0.0
     g.handle_events()
 
-    # Finally B, A as joystick buttons
-    ev_b = types.SimpleNamespace(type=gm.pygame.JOYBUTTONDOWN, button=1)
-    ev_a = types.SimpleNamespace(type=gm.pygame.JOYBUTTONDOWN, button=0)
-    monkeypatch.setattr(gm.pygame, "event", types.SimpleNamespace(get=lambda: [ev_b, ev_a]))
+    # Finally JUMP (button 0), SHOOT (button 1) as joystick buttons
+    ev_jump = types.SimpleNamespace(type=gm.pygame.JOYBUTTONDOWN, button=0)
+    ev_shoot = types.SimpleNamespace(type=gm.pygame.JOYBUTTONDOWN, button=1)
+    monkeypatch.setattr(gm.pygame, "event", types.SimpleNamespace(get=lambda: [ev_jump, ev_shoot]))
     g.handle_events()
 
     assert getattr(g, "cheat_99_lives_enabled", False) is True
