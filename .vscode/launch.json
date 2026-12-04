@@ -30,10 +30,94 @@
             "stopOnEntry": false
         },
         {
-            "name": "📱 Build e Teste Android (Debug)",
+            "name": "🐛 Jogo - Windows (Tela de Erro DEBUG_MODE)",
             "type": "python",
             "request": "launch",
-            "program": "${workspaceFolder}/run_build/run_android.py",
+            "program": "${workspaceFolder}/main.py",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "PYTHONPATH": "${workspaceFolder}",
+                "DEBUG_MODE": "1"
+            },
+            "args": [],
+            "justMyCode": false,
+            "stopOnEntry": false
+        },
+        {
+            "name": "📱 Android - Build APK Debug (WSL)",
+            "type": "python",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_build/android_wsl.py",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "PYTHONPATH": "${workspaceFolder}"
+            },
+            "args": [
+                "--mode",
+                "debug"
+            ],
+            "justMyCode": false,
+            "stopOnEntry": false
+        },
+        {
+            "name": "📱 Android - Build APK Release Assinado (WSL)",
+            "type": "python",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_build/android_wsl.py",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "PYTHONPATH": "${workspaceFolder}"
+            },
+            "args": [
+                "--mode",
+                "release"
+            ],
+            "justMyCode": false,
+            "stopOnEntry": false
+        },
+        {
+            "name": "📱 Android - Build Debug + Instalar ADB (WSL)",
+            "type": "python",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_build/android_wsl.py",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "PYTHONPATH": "${workspaceFolder}"
+            },
+            "args": [
+                "--mode",
+                "debug",
+                "--install",
+                "--logs"
+            ],
+            "justMyCode": false,
+            "stopOnEntry": false
+        },
+        {
+            "name": "📱 Android - Logs Python ADB (WSL)",
+            "type": "python",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_build/android_wsl.py",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "PYTHONPATH": "${workspaceFolder}"
+            },
+            "args": [
+                "--logs-only"
+            ],
+            "justMyCode": false,
+            "stopOnEntry": false
+        },
+        {
+            "name": "📦 Build Desktop Completa (Windows)",
+            "type": "python",
+            "request": "launch",
+            "program": "${workspaceFolder}/run_build/build.py",
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "env": {
@@ -44,26 +128,10 @@
             "stopOnEntry": false
         },
         {
-            "name": "📱 Build e Instalar Android",
+            "name": "📦 Build Desktop Demo (Windows)",
             "type": "python",
             "request": "launch",
-            "program": "${workspaceFolder}/run_android.py",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}",
-            "env": {
-                "PYTHONPATH": "${workspaceFolder}"
-            },
-            "args": [
-                "--install"
-            ],
-            "justMyCode": false,
-            "stopOnEntry": false
-        },
-        {
-            "name": "🚀 Build e Executar Android",
-            "type": "python",
-            "request": "launch",
-            "program": "${workspaceFolder}/run_build/build_and_run_android.py",
+            "program": "${workspaceFolder}/run_build/build_demo.py",
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "env": {
@@ -102,110 +170,10 @@
             "stopOnEntry": false
         },
         {
-            "name": "📦 Build Release Windows",
-            "type": "python",
-            "request": "launch",
-            "program": "${workspaceFolder}/run_build/build_release.py",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}",
-            "env": {
-                "PYTHONPATH": "${workspaceFolder}"
-            },
-            "args": [],
-            "justMyCode": false,
-            "stopOnEntry": false
-        },
-        {
             "name": "🧪 Testar Configurações",
             "type": "python",
             "request": "launch",
             "program": "${workspaceFolder}/test_setup.py",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}",
-            "env": {
-                "PYTHONPATH": "${workspaceFolder}"
-            },
-            "args": [],
-            "justMyCode": false,
-            "stopOnEntry": false
-        },
-        {
-            "name": "🏗️ Build Linux (WSL2)",
-            "type": "python",
-            "request": "launch",
-            "program": "${workspaceFolder}/run_build/build_linux.py",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}",
-            "env": {
-                "PYTHONPATH": "${workspaceFolder}"
-            },
-            "args": [],
-            "justMyCode": false,
-            "stopOnEntry": false
-        },
-        {
-            "name": "📱 Build Android Release",
-            "type": "python",
-            "request": "launch",
-            "program": "${workspaceFolder}/run_build/build_android_release.py",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}",
-            "env": {
-                "PYTHONPATH": "${workspaceFolder}"
-            },
-            "args": [],
-            "justMyCode": false,
-            "stopOnEntry": false
-        },
-        {
-            "name": "📦 Gerar APK Apenas (Sem Instalar)",
-            "type": "python",
-            "request": "launch",
-            "program": "${workspaceFolder}/run_build/build_apk_only.py",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}",
-            "env": {
-                "PYTHONPATH": "${workspaceFolder}"
-            },
-            "args": [],
-            "justMyCode": false,
-            "stopOnEntry": false
-        },
-        {
-            "name": "📱 Debug Android via ADB",
-            "type": "python",
-            "request": "launch",
-            "program": "${workspaceFolder}/run_build/debug_android_adb.py",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}",
-            "env": {
-                "PYTHONPATH": "${workspaceFolder}",
-                "ANDROID_DEBUG": "1"
-            },
-            "args": [],
-            "justMyCode": false,
-            "stopOnEntry": false
-        },
-        {
-            "name": "📱 Build e Debug Android Completo",
-            "type": "python",
-            "request": "launch",
-            "program": "${workspaceFolder}/run_build/build_and_debug_android.py",
-            "console": "integratedTerminal",
-            "cwd": "${workspaceFolder}",
-            "env": {
-                "PYTHONPATH": "${workspaceFolder}",
-                "ANDROID_DEBUG": "1"
-            },
-            "args": [],
-            "justMyCode": false,
-            "stopOnEntry": false
-        },
-        {
-            "name": "🧪 Testar Configuração Android",
-            "type": "python",
-            "request": "launch",
-            "program": "${workspaceFolder}/run_build/test_android_setup.py",
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "env": {

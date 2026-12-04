@@ -4,32 +4,36 @@ import time
 import sys
 from internal.utils.constants import *
 from internal.utils.functions import resource_path
+from internal.utils.build_config import is_android
 import threading
 
 MOVIEPY_AVAILABLE = False
 VideoFileClip = None
-try:
-    from moviepy import VideoFileClip as _VFC
-    VideoFileClip = _VFC
-    MOVIEPY_AVAILABLE = True
-except Exception:
+# No Android (python-for-android), MoviePy/ffmpeg não compila de forma nativa;
+# utilizamos diretamente o modo compatível em Pygame (sequência de imagens + pygame.mixer.music).
+if not is_android():
     try:
-        from moviepy.video.io.VideoFileClip import VideoFileClip as _VFC
+        from moviepy import VideoFileClip as _VFC
         VideoFileClip = _VFC
         MOVIEPY_AVAILABLE = True
-    except Exception as e:
+    except Exception:
         try:
-            from moviepy.editor import VideoFileClip as _VFC
+            from moviepy.video.io.VideoFileClip import VideoFileClip as _VFC
             VideoFileClip = _VFC
             MOVIEPY_AVAILABLE = True
         except Exception as e:
-            MOVIEPY_AVAILABLE = False
             try:
-                print(f"MoviePy import falhou ({e.__class__.__name__}): {e}")
-                print(f"Python: {sys.executable}")
-                print(f'Dica: "{sys.executable}" -m pip install -r requirements.txt')
-            except Exception:
-                print("MoviePy não está disponível. Áudio do vídeo não será reproduzido.")
+                from moviepy.editor import VideoFileClip as _VFC
+                VideoFileClip = _VFC
+                MOVIEPY_AVAILABLE = True
+            except Exception as e:
+                MOVIEPY_AVAILABLE = False
+                try:
+                    print(f"MoviePy import falhou ({e.__class__.__name__}): {e}")
+                    print(f"Python: {sys.executable}")
+                    print(f'Dica: "{sys.executable}" -m pip install -r requirements.txt')
+                except Exception:
+                    print("MoviePy não está disponível. Áudio do vídeo não será reproduzido.")
 
 
 class VideoPlayer:
