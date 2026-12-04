@@ -80,11 +80,17 @@ jobs:
 
       - name: Build Debug APK
         if: inputs.build_type == 'debug'
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=512m"
+          JAVA_TOOL_OPTIONS: "-Xmx4096m"
         run: |
           yes | buildozer -v android debug
 
       - name: Build Release APK
         if: inputs.build_type == 'release'
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=512m"
+          JAVA_TOOL_OPTIONS: "-Xmx4096m"
         run: |
           yes | buildozer -v android release
 

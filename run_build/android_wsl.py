@@ -71,6 +71,8 @@ def build_apk(mode: str) -> None:
         print(f"[BUILD] Iniciando buildozer android {target} via WSL...")
         cmd = (
             f"{find_wsl_buildozer_cmd()} && "
+            'export GRADLE_OPTS="-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=512m" && '
+            'export JAVA_TOOL_OPTIONS="-Xmx4096m" && '
             f'PATH="$(dirname "$BUILDOZER"):$PATH" yes | "$BUILDOZER" -v android {target}'
         )
         run_wsl(cmd, check=True)
