@@ -56,6 +56,13 @@ class GameEdition:
 # Detecção automática ao importar o módulo
 def _auto_detect_demo():
     """Detecta automaticamente se está em modo Demo"""
+    try:
+        from internal.utils.build_config import BUILD_DEMO_MODE
+        if BUILD_DEMO_MODE:
+            GameEdition.set_demo_mode(True)
+    except Exception:
+        pass
+
     # Verificar se foi compilado com flag de demo
     if getattr(sys, 'frozen', False):
         # Executável compilado

@@ -1,0 +1,92 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+    inputs:
+      edition:
+        description: 'Edição para compilar (full = 51 fases | demo = 10 fases | both = ambas)'
+        required: true
+        default: 'full'
+        type: choice
+        options:
+          - full
+          - demo
+          - both
+      build_type:
+        description: 'Modo de build (release = produção | debug = tela de erro ativa)'
+        required: true
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - debug
+
+jobs:
+  build-windows:
+    name: Build Windows (${{ inputs.edition }} - ${{ inputs.build_type }})
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Configure DEBUG_MODE flag
+        env:
+          BUILD_TYPE: ${{ inputs.build_type }}
+        shell: python
+        run: |
+          import os, re
+          path = "internal/utils/build_config.py"
+          with open(path, "r", encoding="utf-8") as f:
+              content = f.read()
+          flag_val = "True" if os.environ.get("BUILD_TYPE") == "debug" else "False"
+          updated, count = re.subn(
+              r"^BUILD_DEBUG_MODE\s*=\s*(True|False)",
+              f"BUILD_DEBUG_MODE = {flag_val}",
+              content,
+              flags=re.MULTILINE,
+          )
+          if count == 0:
+              raise RuntimeError("BUILD_DEBUG_MODE não encontrado em internal/utils/build_config.py")
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(updated)
+          print(f"BUILD_DEBUG_MODE configurado para {flag_val}")
+
+      - name: Build Full Edition (Windows .exe)
+        if: inputs.edition == 'full' || inputs.edition == 'both'
+        run: |
+          python run_build/build.py
+
+      - name: Upload Full Windows EXE Artifact
+        if: inputs.edition == 'full' || inputs.edition == 'both'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jumpandhit-windows-${{ inputs.build_type }}-exe
+          path: dist/*win64.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build Demo Edition (Windows .exe)
+        if: inputs.edition == 'demo' || inputs.edition == 'both'
+        run: |
+          python run_build/build_demo.py
+
+      - name: Upload Demo Windows EXE Artifact
+        if: inputs.edition == 'demo' || inputs.edition == 'both'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jumpandhit-windows-demo-${{ inputs.build_type }}-exe
+          path: dist/*-Demo-win64.exe
+          if-no-files-found: error
+          retention-days: 30

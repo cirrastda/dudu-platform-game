@@ -3,6 +3,14 @@ name: Build Android APK
 on:
   workflow_dispatch:
     inputs:
+      edition:
+        description: 'Edição para compilar (full = 51 fases | demo = 10 fases)'
+        required: true
+        default: 'full'
+        type: choice
+        options:
+          - full
+          - demo
       build_type:
         description: 'Tipo de build (debug = teste com logs em tela | release = produção assinado)'
         required: true
@@ -14,7 +22,7 @@ on:
 
 jobs:
   build-apk:
-    name: Build APK (${{ inputs.build_type }})
+    name: Build APK (${{ inputs.edition }} - ${{ inputs.build_type }})
     runs-on: ubuntu-22.04
 
     steps:
@@ -38,7 +46,7 @@ jobs:
           sudo apt-get install -y \
             git zip unzip autoconf libtool pkg-config \
             zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 \
-            cmake libffi-dev libssl-dev ccache
+            cmake libffi-dev libssl-dev ccache aidl
 
       - name: Cache Buildozer SDK/NDK
         uses: actions/cache@v4
@@ -55,27 +63,48 @@ jobs:
           python -m pip install --upgrade pip
           pip install buildozer "cython==0.29.36" setuptools wheel packaging
 
-      - name: Configure DEBUG_MODE flag
+      - name: Configure build flags (DEBUG_MODE & DEMO_MODE)
         env:
           BUILD_TYPE: ${{ inputs.build_type }}
+          EDITION: ${{ inputs.edition }}
         run: |
           python - <<'EOF'
           import os, re
+
           path = "internal/utils/build_config.py"
           with open(path, "r", encoding="utf-8") as f:
               content = f.read()
-          flag_val = "True" if os.environ.get("BUILD_TYPE") == "debug" else "False"
-          updated, count = re.subn(
+
+          debug_val = "True" if os.environ.get("BUILD_TYPE") == "debug" else "False"
+          demo_val = "True" if os.environ.get("EDITION") == "demo" else "False"
+
+          content, c1 = re.subn(
               r"^BUILD_DEBUG_MODE\s*=\s*(True|False)",
-              f"BUILD_DEBUG_MODE = {flag_val}",
+              f"BUILD_DEBUG_MODE = {debug_val}",
               content,
               flags=re.MULTILINE,
           )
-          if count == 0:
-              raise RuntimeError("BUILD_DEBUG_MODE não encontrado em internal/utils/build_config.py")
+          content, c2 = re.subn(
+              r"^BUILD_DEMO_MODE\s*=\s*(True|False)",
+              f"BUILD_DEMO_MODE = {demo_val}",
+              content,
+              flags=re.MULTILINE,
+          )
+          if c1 == 0 or c2 == 0:
+              raise RuntimeError("Flags BUILD_DEBUG_MODE/BUILD_DEMO_MODE não encontradas em internal/utils/build_config.py")
           with open(path, "w", encoding="utf-8") as f:
-              f.write(updated)
-          print(f"BUILD_DEBUG_MODE configurado para {flag_val}")
+              f.write(content)
+          print(f"BUILD_DEBUG_MODE={debug_val}, BUILD_DEMO_MODE={demo_val}")
+
+          if os.environ.get("EDITION") == "demo":
+              spec_path = "buildozer.spec"
+              with open(spec_path, "r", encoding="utf-8") as f:
+                  spec = f.read()
+              spec = re.sub(r"^title\s*=.*$", "title = Jump and Hit Demo", spec, flags=re.MULTILINE)
+              spec = re.sub(r"^package\.name\s*=.*$", "package.name = platformgamedemo", spec, flags=re.MULTILINE)
+              with open(spec_path, "w", encoding="utf-8") as f:
+                  f.write(spec)
+              print("buildozer.spec ajustado para edição Demo")
           EOF
 
       - name: Build Debug APK
@@ -166,7 +195,7 @@ jobs:
         if: inputs.build_type == 'debug'
         uses: actions/upload-artifact@v4
         with:
-          name: jumpandhit-debug-apk
+          name: jumpandhit-${{ inputs.edition }}-debug-apk
           path: bin/*-debug.apk
           if-no-files-found: error
           retention-days: 30
@@ -175,7 +204,7 @@ jobs:
         if: inputs.build_type == 'release'
         uses: actions/upload-artifact@v4
         with:
-          name: jumpandhit-release-apk
+          name: jumpandhit-${{ inputs.edition }}-release-apk
           path: bin/*-release-signed.apk
           if-no-files-found: error
           retention-days: 90
