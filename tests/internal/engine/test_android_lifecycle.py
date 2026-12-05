@@ -370,6 +370,67 @@ def test_full_android_lifecycle_touch_flow(monkeypatch):
     g.handle_events()
     assert g.state == GameState.MAIN_MENU
 
+    # 10. SELECT_DIFFICULTY no Android: desenha botões e botão Voltar funcional
+    g.state = GameState.SELECT_DIFFICULTY
+    g.draw()
+    back_diff = pygame.Rect(WIDTH // 2 - 110, HEIGHT - 95, 220, 44)
+    ev_diff_back = pygame.event.Event(
+        pygame.FINGERDOWN,
+        {"finger_id": 15, "x": back_diff.centerx / WIDTH, "y": back_diff.centery / HEIGHT},
+    )
+    monkeypatch.setattr(pygame.event, "get", lambda: [ev_diff_back])
+    g.handle_events()
+    assert g.state == GameState.MAIN_MENU
+
+    # 11. ENTER_NAME no Android: ativa teclado virtual, recebe TEXTINPUT e confirma por toque
+    kb_calls = {"start": 0, "stop": 0}
+    monkeypatch.setattr(pygame.key, "start_text_input", lambda: kb_calls.__setitem__("start", kb_calls["start"] + 1))
+    monkeypatch.setattr(pygame.key, "stop_text_input", lambda: kb_calls.__setitem__("stop", kb_calls["stop"] + 1))
+
+    g.state = GameState.ENTER_NAME
+    g.player_name = ""
+    g.score = 999999
+    g.draw()
+    ev_text = pygame.event.Event(pygame.TEXTINPUT, {"text": "Dudu"})
+    monkeypatch.setattr(pygame.event, "get", lambda: [ev_text])
+    g.handle_events()
+    assert kb_calls["start"] >= 1
+    assert g.player_name == "Dudu"
+
+    confirm_btn = pygame.Rect(WIDTH // 2 - 110, HEIGHT // 2 + 64, 220, 44)
+    ev_confirm_name = pygame.event.Event(
+        pygame.FINGERDOWN,
+        {"finger_id": 16, "x": confirm_btn.centerx / WIDTH, "y": confirm_btn.centery / HEIGHT},
+    )
+    monkeypatch.setattr(pygame.event, "get", lambda: [ev_confirm_name])
+    g.handle_events()
+    assert g.state == GameState.SHOW_RANKING
+    # Próximo handle_events fora de ENTER_NAME deve encerrar o teclado virtual
+    monkeypatch.setattr(pygame.event, "get", lambda: [])
+    g.handle_events()
+    assert kb_calls["stop"] >= 1
+
+    # 12. PAUSED e telas de OPTIONS no Android: renderizam botões touch e Voltar funciona
+    for st in (
+        GameState.PAUSED,
+        GameState.OPTIONS_MENU,
+        GameState.OPTIONS_AUDIO,
+        GameState.OPTIONS_VIDEO,
+        GameState.OPTIONS_ACCESSIBILITY,
+        GameState.OPTIONS_CONTROLS,
+    ):
+        g.state = st
+        g.draw()
+
+    g.state = GameState.OPTIONS_MENU
+    ev_voltar = pygame.event.Event(
+        pygame.FINGERDOWN,
+        {"finger_id": 17, "x": 0.5, "y": (260 + 4 * 50) / float(HEIGHT)},
+    )
+    monkeypatch.setattr(pygame.event, "get", lambda: [ev_voltar])
+    g.handle_events()
+    assert g.state == GameState.MAIN_MENU
+
 
 def test_screen_present_reuses_scaled_buffer_and_touch_cache(monkeypatch):
     # Testar Screen.present() no desktop (is_android=False) com letterbox e escala != 1.0
@@ -408,3 +469,19 @@ def test_screen_present_reuses_scaled_buffer_and_touch_cache(monkeypatch):
     cached_ref = tc_mobile._cached_buttons[("jump", False)]
     tc_mobile.draw(sm.game_surface)
     assert tc_mobile._cached_buttons[("jump", False)] is cached_ref
+
+
+def test_screen_android_uses_sdl_scaled_without_cpu_scaling(monkeypatch):
+    monkeypatch.setenv("ANDROID_ARGUMENT", "/data/app")
+    sm = Screen()
+    sm._uses_sdl_scaled = True
+    sm.real_screen = pygame.Surface((WIDTH, HEIGHT))
+    sm.game_surface = pygame.Surface((WIDTH, HEIGHT))
+    sm.screen_width = 2400
+    sm.screen_height = 1080
+    Screen._recalculate_layout(sm)
+    game = types.SimpleNamespace(screen_manager=sm, visual_mode="normal", colorblind_mode="none")
+
+    Screen.present(game)
+    # Em modo SDL SCALED, não deve alocar buffer de escala em CPU
+    assert sm._scaled_surface is None

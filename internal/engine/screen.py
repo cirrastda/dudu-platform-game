@@ -32,6 +32,7 @@ class Screen(metaclass=_ScreenMeta):
         self.game_surface = None
         self._scaled_surface = None
         self._scaled_size = None
+        self._uses_sdl_scaled = False
 
     def init(game):
         # Robust init: fall back to windowed mode on any error so tests can inspect set_mode calls
@@ -53,15 +54,34 @@ class Screen(metaclass=_ScreenMeta):
                 info = pg.display.Info()
                 screen_manager.screen_width = info.current_w
                 screen_manager.screen_height = info.current_h
+                if is_android() and screen_manager.screen_height > screen_manager.screen_width:
+                    screen_manager.screen_width, screen_manager.screen_height = (
+                        screen_manager.screen_height,
+                        screen_manager.screen_width,
+                    )
 
-                # Criar tela real em fullscreen com resolução nativa
-                flags = pg.FULLSCREEN | getattr(pg, "DOUBLEBUF", 0)
-                if is_android():
-                    flags |= getattr(pg, "RESIZABLE", 0)
-                screen_manager.real_screen = pg.display.set_mode(
-                    (screen_manager.screen_width, screen_manager.screen_height),
-                    flags,
-                )
+                # Criar tela real em fullscreen com resolução nativa (no Android, usa GPU SCALED para 60 FPS)
+                scaled_flag = getattr(pg, "SCALED", 0) if is_android() else 0
+                screen_manager._uses_sdl_scaled = False
+                if scaled_flag:
+                    try:
+                        flags = pg.FULLSCREEN | scaled_flag | getattr(pg, "DOUBLEBUF", 0)
+                        screen_manager.real_screen = pg.display.set_mode(
+                            (screen_manager.game_width, screen_manager.game_height),
+                            flags,
+                        )
+                        screen_manager._uses_sdl_scaled = True
+                    except Exception:
+                        screen_manager._uses_sdl_scaled = False
+
+                if not screen_manager._uses_sdl_scaled:
+                    flags = pg.FULLSCREEN | getattr(pg, "DOUBLEBUF", 0)
+                    if is_android():
+                        flags |= getattr(pg, "RESIZABLE", 0)
+                    screen_manager.real_screen = pg.display.set_mode(
+                        (screen_manager.screen_width, screen_manager.screen_height),
+                        flags,
+                    )
                 # Garantir que set_mode_calls exista e registrar chamada determinísticamente
                 try:
                     calls = getattr(pg.display, "set_mode_calls", None)
@@ -84,15 +104,16 @@ class Screen(metaclass=_ScreenMeta):
                 except Exception:
                     pass
 
-                # Usar o tamanho real da surface criada (corrige recorte inferior no Android/barras)
-                try:
-                    if hasattr(screen_manager.real_screen, "get_size"):
-                        rw, rh = screen_manager.real_screen.get_size()
-                        if rw > 0 and rh > 0:
-                            screen_manager.screen_width = rw
-                            screen_manager.screen_height = rh
-                except Exception:
-                    pass
+                # Quando não estiver em SDL SCALED, usar tamanho real da surface criada
+                if not screen_manager._uses_sdl_scaled:
+                    try:
+                        if hasattr(screen_manager.real_screen, "get_size"):
+                            rw, rh = screen_manager.real_screen.get_size()
+                            if rw > 0 and rh > 0:
+                                screen_manager.screen_width = rw
+                                screen_manager.screen_height = rh
+                    except Exception:
+                        pass
 
                 Screen._recalculate_layout(screen_manager)
 
@@ -187,8 +208,8 @@ class Screen(metaclass=_ScreenMeta):
             pygame.display.flip()
             return
 
-        # Se escala é 1:1 e sem offset, apenas blitar a surface base direto na tela real
-        if (
+        # Se SDL SCALED está ativo (GPU faz escala + letterbox no hardware) ou escala é 1:1 sem offset
+        if getattr(screen_manager, "_uses_sdl_scaled", False) or (
             screen_manager.scale_x == 1.0
             and screen_manager.scale_y == 1.0
             and screen_manager.offset_x == 0

@@ -13,6 +13,7 @@ PAUSE_BUTTONS = [6, 7, 8, 9]
 class Events:
     def __init__(self, game):
         self.game = game
+        self._text_input_active = False
 
     def _finger_to_game(self, event):
         game = self.game
@@ -137,7 +138,8 @@ class Events:
                     game.difficulty_selected = i
                     self._start_game_from_difficulty()
                     return
-            if gy >= HEIGHT - 130:
+            back_rect = pygame.Rect(WIDTH // 2 - 110, HEIGHT - 95, 220, 44)
+            if back_rect.inflate(20, 20).collidepoint(gx, gy) or gy >= HEIGHT - 130:
                 game.state = GameState.MAIN_MENU
         elif game.state == GameState.PAUSED:
             start_y = 260
@@ -327,13 +329,64 @@ class Events:
             game.previous_state_before_ranking = None
         elif game.state == GameState.VICTORY:
             game.state = GameState.MAIN_MENU
+        elif game.state == GameState.ENTER_NAME:
+            input_box = pygame.Rect(WIDTH // 2 - 200, HEIGHT // 2 - 18, 400, 36)
+            confirm_btn = pygame.Rect(WIDTH // 2 - 110, HEIGHT // 2 + 64, 220, 44)
+            if confirm_btn.inflate(16, 16).collidepoint(gx, gy):
+                if game.player_name.strip():
+                    game.ranking_manager.add_score(game.player_name.strip(), game.score)
+                    game.previous_state_before_ranking = GameState.GAME_OVER
+                    game.state = GameState.SHOW_RANKING
+            elif input_box.inflate(20, 20).collidepoint(gx, gy):
+                try:
+                    if hasattr(pygame.key, "set_text_input_rect"):
+                        pygame.key.set_text_input_rect(input_box)
+                    if hasattr(pygame.key, "start_text_input"):
+                        pygame.key.start_text_input()
+                    self._text_input_active = True
+                except Exception:
+                    pass
+
+    def _sync_text_input_state(self):
+        """Abre ou fecha o teclado virtual do Android automaticamente conforme o estado ENTER_NAME."""
+        want_input = self.game.state == GameState.ENTER_NAME
+        if want_input and not self._text_input_active:
+            try:
+                if hasattr(pygame.key, "set_text_input_rect"):
+                    pygame.key.set_text_input_rect(
+                        pygame.Rect(WIDTH // 2 - 200, HEIGHT // 2 - 18, 400, 36)
+                    )
+                if hasattr(pygame.key, "start_text_input"):
+                    pygame.key.start_text_input()
+                self._text_input_active = True
+            except Exception:
+                pass
+        elif not want_input and self._text_input_active:
+            try:
+                if hasattr(pygame.key, "stop_text_input"):
+                    pygame.key.stop_text_input()
+                self._text_input_active = False
+            except Exception:
+                pass
 
     def handle_events(self):
         game = self.game
         env = getattr(game, "env_config", {})
+        self._sync_text_input_state()
+        keydown_chars = []
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 return False
+            elif event.type == getattr(pygame, "TEXTINPUT", -1):
+                if game.state == GameState.ENTER_NAME:
+                    txt = getattr(event, "text", "") or ""
+                    for ch in txt:
+                        if ch in keydown_chars:
+                            keydown_chars.remove(ch)
+                            continue
+                        if len(game.player_name) < 25 and ch.isprintable():
+                            game.player_name += ch
+                continue
             elif event.type == getattr(pygame, "VIDEORESIZE", -1):
                 Screen.handle_resize(game, event.w, event.h)
             elif event.type == getattr(pygame, "WINDOWSIZECHANGED", -1):
@@ -902,6 +955,8 @@ class Events:
                             and event.unicode.isprintable()
                         ):
                             game.player_name += event.unicode
+                            if event.unicode:
+                                keydown_chars.append(event.unicode)
                 elif event.key == pygame.K_r and (
                     game.state == GameState.VICTORY
                     or game.state == GameState.SHOW_RANKING

@@ -30,6 +30,36 @@ class Draw:
     def __init__(self, game):
         self.game = game
 
+    @staticmethod
+    def _draw_touch_button(surface, center_pos, text_surf, is_selected=False, width=380, height=44, variant="menu"):
+        btn_rect = pygame.Rect(0, 0, width, height)
+        btn_rect.center = center_pos
+        if variant == "back":
+            fill_col = DARK_GRAY
+            border_col = LIGHT_GRAY
+        else:
+            fill_col = BLUE if is_selected else DARK_BLUE
+            border_col = GOLD if is_selected else LIGHT_BLUE
+        try:
+            pygame.draw.rect(surface, fill_col, btn_rect, border_radius=12)
+            pygame.draw.rect(surface, border_col, btn_rect, 2, border_radius=12)
+        except Exception:
+            pygame.draw.rect(surface, fill_col, btn_rect)
+        surface.blit(text_surf, text_surf.get_rect(center=center_pos))
+        return btn_rect
+
+    def _draw_android_back_button(self, game, y_center=HEIGHT - 55):
+        back_txt = game.menu_small_font.render("Voltar", True, WHITE)
+        return self._draw_touch_button(
+            game.screen,
+            (WIDTH // 2, y_center),
+            back_txt,
+            is_selected=False,
+            width=220,
+            height=44,
+            variant="back",
+        )
+
     def get_button_names(self, game, button_a=0, button_b=1):
         """Retorna os nomes dos botões baseado no modelo do joystick conectado."""
         if not getattr(game, "joystick_connected", False):
@@ -289,43 +319,64 @@ class Draw:
 
             # Opções de dificuldade
             start_y = 280
+            android_ui = is_android()
             for i, option in enumerate(game.difficulty_options):
-                color = YELLOW if i == game.difficulty_selected else WHITE
+                is_sel = i == game.difficulty_selected
+                color = YELLOW if is_sel else WHITE
                 option_text = game.menu_font.render(
                     option,
                     True,
                     color,
                 )
-                option_rect = option_text.get_rect(
-                    center=(WIDTH // 2, start_y + i * 60)
-                )
+                center_pos = (WIDTH // 2, start_y + i * 60)
+                option_rect = option_text.get_rect(center=center_pos)
 
-                if i == game.difficulty_selected:
+                if android_ui:
+                    btn_rect = pygame.Rect(0, 0, 360, 48)
+                    btn_rect.center = center_pos
+                    fill_col = BLUE if is_sel else DARK_BLUE
+                    border_col = GOLD if is_sel else LIGHT_BLUE
+                    try:
+                        pygame.draw.rect(game.screen, fill_col, btn_rect, border_radius=12)
+                        pygame.draw.rect(game.screen, border_col, btn_rect, 2, border_radius=12)
+                    except Exception:
+                        pygame.draw.rect(game.screen, fill_col, btn_rect)
+                elif is_sel:
                     pygame.draw.rect(
                         game.screen, DARK_BLUE, option_rect.inflate(20, 10)
                     )
 
                 game.screen.blit(option_text, option_rect)
 
-            # Instruções de controle
-            button_names = self.get_button_names(game)
-            if button_names:
-                btn_a, btn_b = button_names
-                instructions = [
-                    f"↑↓ ou D-pad: escolher",
-                    f"[{btn_a}] confirmar  [{btn_b}] voltar",
-                ]
+            if android_ui:
+                back_rect = pygame.Rect(WIDTH // 2 - 110, HEIGHT - 95, 220, 44)
+                try:
+                    pygame.draw.rect(game.screen, DARK_GRAY, back_rect, border_radius=10)
+                    pygame.draw.rect(game.screen, LIGHT_GRAY, back_rect, 2, border_radius=10)
+                except Exception:
+                    pygame.draw.rect(game.screen, DARK_GRAY, back_rect)
+                back_txt = game.menu_small_font.render("Voltar", True, WHITE)
+                game.screen.blit(back_txt, back_txt.get_rect(center=back_rect.center))
             else:
-                instructions = [
-                    "↑↓ para escolher",
-                    "Enter: confirmar  ESC: voltar",
-                ]
-            for j, line in enumerate(instructions):
-                inst_text = game.menu_small_font.render(line, True, LIGHT_GRAY)
-                inst_rect = inst_text.get_rect(
-                    center=(WIDTH // 2, HEIGHT - 100 + j * 30)
-                )
-                game.screen.blit(inst_text, inst_rect)
+                # Instruções de controle
+                button_names = self.get_button_names(game)
+                if button_names:
+                    btn_a, btn_b = button_names
+                    instructions = [
+                        f"↑↓ ou D-pad: escolher",
+                        f"[{btn_a}] confirmar  [{btn_b}] voltar",
+                    ]
+                else:
+                    instructions = [
+                        "↑↓ para escolher",
+                        "Enter: confirmar  ESC: voltar",
+                    ]
+                for j, line in enumerate(instructions):
+                    inst_text = game.menu_small_font.render(line, True, LIGHT_GRAY)
+                    inst_rect = inst_text.get_rect(
+                        center=(WIDTH // 2, HEIGHT - 100 + j * 30)
+                    )
+                    game.screen.blit(inst_text, inst_rect)
 
         elif game.state == GameState.PLAYING:
             self.draw_ocean_background(game.screen)
@@ -947,14 +998,11 @@ class Draw:
                 center=(WIDTH // 2, HEIGHT // 2 - 50)
             )
             name_rect = name_text.get_rect(center=(WIDTH // 2, HEIGHT // 2))
-            instruction_rect = instruction_text.get_rect(
-                center=(WIDTH // 2, HEIGHT // 2 + 50)
-            )
             input_box = pygame.Rect(
                 WIDTH // 2 - 200,
-                HEIGHT // 2 - 15,
+                HEIGHT // 2 - 18,
                 400,
-                30,
+                36,
             )
             pygame.draw.rect(game.screen, DARK_GRAY, input_box)
             pygame.draw.rect(game.screen, WHITE, input_box, 2)
@@ -962,7 +1010,27 @@ class Draw:
             game.screen.blit(score_text, score_rect)
             game.screen.blit(prompt_text, prompt_rect)
             game.screen.blit(name_text, name_rect)
-            game.screen.blit(instruction_text, instruction_rect)
+
+            if is_android():
+                hint_txt = game.menu_small_font.render(
+                    "Toque na caixa acima para abrir o teclado",
+                    True,
+                    LIGHT_GRAY,
+                )
+                game.screen.blit(hint_txt, hint_txt.get_rect(center=(WIDTH // 2, HEIGHT // 2 + 36)))
+                confirm_btn = pygame.Rect(WIDTH // 2 - 110, HEIGHT // 2 + 64, 220, 44)
+                try:
+                    pygame.draw.rect(game.screen, BLUE, confirm_btn, border_radius=10)
+                    pygame.draw.rect(game.screen, GOLD, confirm_btn, 2, border_radius=10)
+                except Exception:
+                    pygame.draw.rect(game.screen, BLUE, confirm_btn)
+                confirm_txt = game.menu_small_font.render("Confirmar", True, YELLOW)
+                game.screen.blit(confirm_txt, confirm_txt.get_rect(center=confirm_btn.center))
+            else:
+                instruction_rect = instruction_text.get_rect(
+                    center=(WIDTH // 2, HEIGHT // 2 + 50)
+                )
+                game.screen.blit(instruction_text, instruction_rect)
 
         elif game.state == GameState.SHOW_RANKING:
             self.draw_ocean_background(game.screen)
@@ -1464,13 +1532,19 @@ class Draw:
             title = game.menu_big_font.render("Pausado", True, YELLOW)
             game.screen.blit(title, title.get_rect(center=(WIDTH // 2, 160)))
             start_y = 260
+            android_ui = is_android()
             for i, option in enumerate(game.pause_menu_options):
-                color = YELLOW if i == game.pause_selected else WHITE
+                is_sel = i == game.pause_selected
+                color = YELLOW if is_sel else WHITE
                 opt = game.menu_font.render(option, True, color)
-                rect = opt.get_rect(center=(WIDTH // 2, start_y + i * 50))
-                if i == game.pause_selected:
-                    pygame.draw.rect(game.screen, DARK_BLUE, rect.inflate(20, 10))
-                game.screen.blit(opt, rect)
+                center_pos = (WIDTH // 2, start_y + i * 50)
+                if android_ui:
+                    self._draw_touch_button(game.screen, center_pos, opt, is_selected=is_sel, width=360, height=44)
+                else:
+                    rect = opt.get_rect(center=center_pos)
+                    if is_sel:
+                        pygame.draw.rect(game.screen, DARK_BLUE, rect.inflate(20, 10))
+                    game.screen.blit(opt, rect)
 
         elif game.state == GameState.OPTIONS_MENU:
             self.draw_ocean_background(game.screen)
@@ -1478,25 +1552,33 @@ class Draw:
             game.screen.blit(title, title.get_rect(center=(WIDTH // 2, 160)))
             options = ["Botões/Teclas", "Áudio", "Vídeo", "Acessibilidade", "Voltar"]
             start_y = 260
+            android_ui = is_android()
             for i, option in enumerate(options):
-                color = YELLOW if i == game.options_selected else WHITE
+                is_sel = i == game.options_selected
+                color = YELLOW if is_sel else WHITE
                 opt = game.menu_font.render(option, True, color)
-                rect = opt.get_rect(center=(WIDTH // 2, start_y + i * 50))
-                if i == game.options_selected:
-                    pygame.draw.rect(game.screen, DARK_BLUE, rect.inflate(20, 10))
-                game.screen.blit(opt, rect)
-            button_names = self.get_button_names(game)
-            if button_names:
-                btn_a, btn_b = button_names
-                instr_msg = f"↑↓ escolher  [{btn_a}] confirmar  [{btn_b}] voltar"
-            else:
-                instr_msg = "↑↓ escolher  Enter: confirmar  ESC: voltar"
-            inst = game.menu_small_font.render(
-                instr_msg,
-                True,
-                LIGHT_GRAY,
-            )
-            game.screen.blit(inst, inst.get_rect(center=(WIDTH // 2, HEIGHT - 50)))
+                center_pos = (WIDTH // 2, start_y + i * 50)
+                if android_ui:
+                    variant = "back" if option == "Voltar" else "menu"
+                    self._draw_touch_button(game.screen, center_pos, opt, is_selected=is_sel, width=360, height=44, variant=variant)
+                else:
+                    rect = opt.get_rect(center=center_pos)
+                    if is_sel:
+                        pygame.draw.rect(game.screen, DARK_BLUE, rect.inflate(20, 10))
+                    game.screen.blit(opt, rect)
+            if not android_ui:
+                button_names = self.get_button_names(game)
+                if button_names:
+                    btn_a, btn_b = button_names
+                    instr_msg = f"↑↓ escolher  [{btn_a}] confirmar  [{btn_b}] voltar"
+                else:
+                    instr_msg = "↑↓ escolher  Enter: confirmar  ESC: voltar"
+                inst = game.menu_small_font.render(
+                    instr_msg,
+                    True,
+                    LIGHT_GRAY,
+                )
+                game.screen.blit(inst, inst.get_rect(center=(WIDTH // 2, HEIGHT - 50)))
 
         elif game.state == GameState.OPTIONS_AUDIO:
             self.draw_ocean_background(game.screen)
@@ -1532,14 +1614,19 @@ class Draw:
             inner_color2 = GOLD if game.audio_selected == 1 else GRAY
             pygame.draw.circle(game.screen, inner_color1, (knob1_x, bar1_y + bar_h // 2), max(2, knob_r - 4))
             pygame.draw.circle(game.screen, inner_color2, (knob2_x, bar2_y + bar_h // 2), max(2, knob_r - 4))
-            button_names = self.get_button_names(game)
-            if button_names:
-                btn_a, btn_b = button_names
-                instr_msg = f"←→ ou analógico: ajustar  [{btn_b}] voltar"
+            if is_android():
+                hint_audio = game.menu_small_font.render("Toque nas barras acima para ajustar", True, LIGHT_GRAY)
+                game.screen.blit(hint_audio, hint_audio.get_rect(center=(WIDTH // 2, 465)))
+                self._draw_android_back_button(game, y_center=HEIGHT - 55)
             else:
-                instr_msg = "←→: ajustar  ESC: voltar"
-            inst = game.menu_small_font.render(instr_msg, True, LIGHT_GRAY)
-            game.screen.blit(inst, inst.get_rect(center=(WIDTH // 2, HEIGHT - 50)))
+                button_names = self.get_button_names(game)
+                if button_names:
+                    btn_a, btn_b = button_names
+                    instr_msg = f"←→ ou analógico: ajustar  [{btn_b}] voltar"
+                else:
+                    instr_msg = "←→: ajustar  ESC: voltar"
+                inst = game.menu_small_font.render(instr_msg, True, LIGHT_GRAY)
+                game.screen.blit(inst, inst.get_rect(center=(WIDTH // 2, HEIGHT - 50)))
 
         elif game.state == GameState.OPTIONS_VIDEO:
             self.draw_ocean_background(game.screen)
@@ -1550,9 +1637,10 @@ class Draw:
                 ws = float(ws)
             except Exception:
                 ws = 1.0
-            res_color = YELLOW if getattr(game, "video_selected", 0) == 0 else WHITE
-            disp_color = YELLOW if getattr(game, "video_selected", 0) == 1 else WHITE
-            mode_color = YELLOW if getattr(game, "video_selected", 0) == 2 else WHITE
+            sel_vid = getattr(game, "video_selected", 0)
+            res_color = YELLOW if sel_vid == 0 else WHITE
+            disp_color = YELLOW if sel_vid == 1 else WHITE
+            mode_color = YELLOW if sel_vid == 2 else WHITE
             res = game.menu_font.render(
                 f"Resolução: {int(WIDTH*ws)} x {int(HEIGHT*ws)}",
                 True,
@@ -1562,32 +1650,38 @@ class Draw:
             disp = game.menu_font.render(f"Exibição: {mode}", True, disp_color)
             vmode_txt = "8 bits" if getattr(game, "visual_mode", "normal") == "8bit" else "Normal"
             vis = game.menu_font.render(f"Modo Visual: {vmode_txt}", True, mode_color)
-            res_rect = res.get_rect(center=(WIDTH // 2, 270))
-            disp_rect = disp.get_rect(center=(WIDTH // 2, 330))
-            vis_rect = vis.get_rect(center=(WIDTH // 2, 390))
-            if getattr(game, "video_selected", 0) == 0:
-                pygame.draw.rect(game.screen, DARK_BLUE, res_rect.inflate(20, 10))
-            elif getattr(game, "video_selected", 0) == 1:
-                pygame.draw.rect(game.screen, DARK_BLUE, disp_rect.inflate(20, 10))
+            android_ui = is_android()
+            if android_ui:
+                self._draw_touch_button(game.screen, (WIDTH // 2, 270), res, is_selected=(sel_vid == 0), width=460, height=48)
+                self._draw_touch_button(game.screen, (WIDTH // 2, 330), disp, is_selected=(sel_vid == 1), width=460, height=48)
+                self._draw_touch_button(game.screen, (WIDTH // 2, 390), vis, is_selected=(sel_vid == 2), width=460, height=48)
+                self._draw_android_back_button(game, y_center=HEIGHT - 55)
             else:
-                pygame.draw.rect(game.screen, DARK_BLUE, vis_rect.inflate(20, 10))
-            game.screen.blit(res, res_rect)
-            game.screen.blit(disp, disp_rect)
-            game.screen.blit(vis, vis_rect)
-            button_names = self.get_button_names(game)
-            if button_names:
-                btn_a, btn_b = button_names
-                instr_msg = f"↑↓ escolher  [{btn_a}] alterar  [{btn_b}] voltar"
-            else:
-                instr_msg = "↑↓ escolher  Enter: alterar  ESC: voltar"
-            inst = game.menu_small_font.render(instr_msg, True, LIGHT_GRAY)
-            game.screen.blit(inst, inst.get_rect(center=(WIDTH // 2, HEIGHT - 50)))
+                res_rect = res.get_rect(center=(WIDTH // 2, 270))
+                disp_rect = disp.get_rect(center=(WIDTH // 2, 330))
+                vis_rect = vis.get_rect(center=(WIDTH // 2, 390))
+                if sel_vid == 0:
+                    pygame.draw.rect(game.screen, DARK_BLUE, res_rect.inflate(20, 10))
+                elif sel_vid == 1:
+                    pygame.draw.rect(game.screen, DARK_BLUE, disp_rect.inflate(20, 10))
+                else:
+                    pygame.draw.rect(game.screen, DARK_BLUE, vis_rect.inflate(20, 10))
+                game.screen.blit(res, res_rect)
+                game.screen.blit(disp, disp_rect)
+                game.screen.blit(vis, vis_rect)
+                button_names = self.get_button_names(game)
+                if button_names:
+                    btn_a, btn_b = button_names
+                    instr_msg = f"↑↓ escolher  [{btn_a}] alterar  [{btn_b}] voltar"
+                else:
+                    instr_msg = "↑↓ escolher  Enter: alterar  ESC: voltar"
+                inst = game.menu_small_font.render(instr_msg, True, LIGHT_GRAY)
+                game.screen.blit(inst, inst.get_rect(center=(WIDTH // 2, HEIGHT - 50)))
 
         elif game.state == GameState.OPTIONS_ACCESSIBILITY:
             self.draw_ocean_background(game.screen)
             title = game.menu_big_font.render("Acessibilidade", True, YELLOW)
             game.screen.blit(title, title.get_rect(center=(WIDTH // 2, 160)))
-            # Opções
             cb_modes = {
                 "none": "Nenhum",
                 "deuteranopia": "Deuteranopia",
@@ -1606,16 +1700,21 @@ class Draw:
                 True,
                 YELLOW if sel == 1 else WHITE,
             )
-            game.screen.blit(label_cb, label_cb.get_rect(center=(WIDTH // 2, 280)))
-            game.screen.blit(label_vib, label_vib.get_rect(center=(WIDTH // 2, 340)))
-            button_names = self.get_button_names(game)
-            if button_names:
-                btn_a, btn_b = button_names
-                instr_msg = f"↑↓ escolher  ←→ ajustar  [{btn_b}] voltar"
+            if is_android():
+                self._draw_touch_button(game.screen, (WIDTH // 2, 280), label_cb, is_selected=(sel == 0), width=520, height=48)
+                self._draw_touch_button(game.screen, (WIDTH // 2, 340), label_vib, is_selected=(sel == 1), width=520, height=48)
+                self._draw_android_back_button(game, y_center=HEIGHT - 55)
             else:
-                instr_msg = "↑↓ escolher  ←→ ajustar  ESC: voltar"
-            inst = game.menu_small_font.render(instr_msg, True, LIGHT_GRAY)
-            game.screen.blit(inst, inst.get_rect(center=(WIDTH // 2, HEIGHT - 50)))
+                game.screen.blit(label_cb, label_cb.get_rect(center=(WIDTH // 2, 280)))
+                game.screen.blit(label_vib, label_vib.get_rect(center=(WIDTH // 2, 340)))
+                button_names = self.get_button_names(game)
+                if button_names:
+                    btn_a, btn_b = button_names
+                    instr_msg = f"↑↓ escolher  ←→ ajustar  [{btn_b}] voltar"
+                else:
+                    instr_msg = "↑↓ escolher  ←→ ajustar  ESC: voltar"
+                inst = game.menu_small_font.render(instr_msg, True, LIGHT_GRAY)
+                game.screen.blit(inst, inst.get_rect(center=(WIDTH // 2, HEIGHT - 50)))
 
         elif game.state == GameState.OPTIONS_CONTROLS:
             self.draw_ocean_background(game.screen)
@@ -1637,30 +1736,33 @@ class Draw:
                 if i == game.controls_selected:
                     pygame.draw.rect(game.screen, DARK_BLUE, rect.inflate(24, 14))
                 game.screen.blit(text, rect)
-            button_names = self.get_button_names(game)
-            if game.controls_editing:
-                if button_names:
-                    btn_a, btn_b = button_names
-                    prompt_msg = f"Pressione a nova tecla ou botão... [{btn_b}] cancela"
-                else:
-                    prompt_msg = "Pressione a nova tecla ou botão... ESC cancela"
-                prompt = game.menu_small_font.render(
-                    prompt_msg,
-                    True,
-                    LIGHT_GRAY,
-                )
+            if is_android():
+                self._draw_android_back_button(game, y_center=HEIGHT - 55)
             else:
-                if button_names:
-                    btn_a, btn_b = button_names
-                    prompt_msg = f"↑↓ escolher  [{btn_a}] editar  [{btn_b}] voltar"
+                button_names = self.get_button_names(game)
+                if game.controls_editing:
+                    if button_names:
+                        btn_a, btn_b = button_names
+                        prompt_msg = f"Pressione a nova tecla ou botão... [{btn_b}] cancela"
+                    else:
+                        prompt_msg = "Pressione a nova tecla ou botão... ESC cancela"
+                    prompt = game.menu_small_font.render(
+                        prompt_msg,
+                        True,
+                        LIGHT_GRAY,
+                    )
                 else:
-                    prompt_msg = "↑↓ escolher  Enter: editar  ESC: voltar"
-                prompt = game.menu_small_font.render(
-                    prompt_msg,
-                    True,
-                    LIGHT_GRAY,
-                )
-            game.screen.blit(prompt, prompt.get_rect(center=(WIDTH // 2, HEIGHT - 50)))
+                    if button_names:
+                        btn_a, btn_b = button_names
+                        prompt_msg = f"↑↓ escolher  [{btn_a}] editar  [{btn_b}] voltar"
+                    else:
+                        prompt_msg = "↑↓ escolher  Enter: editar  ESC: voltar"
+                    prompt = game.menu_small_font.render(
+                        prompt_msg,
+                        True,
+                        LIGHT_GRAY,
+                    )
+                game.screen.blit(prompt, prompt.get_rect(center=(WIDTH // 2, HEIGHT - 50)))
 
         elif game.state == GameState.CONFIRM_NEW_GAME:
             self.draw_ocean_background(game.screen)
