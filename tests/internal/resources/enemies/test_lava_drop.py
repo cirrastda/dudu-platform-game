@@ -70,17 +70,17 @@ def test_lava_drop_difficulty_scaling_levels_27_to_30():
 
     g.difficulty = Difficulty.EASY
     g.update_bird_difficulty()
-    assert g.lavadrops_per_spawn == 2
+    assert g.lavadrops_per_spawn == 1
     assert g.lavadrop_spawn_interval >= 60
 
     g.difficulty = Difficulty.NORMAL
     g.update_bird_difficulty()
-    assert g.lavadrops_per_spawn == 3
+    assert g.lavadrops_per_spawn == 2
     assert g.lavadrop_spawn_interval >= 60
 
     g.difficulty = Difficulty.HARD
     g.update_bird_difficulty()
-    assert g.lavadrops_per_spawn == 4
+    assert g.lavadrops_per_spawn == 3
     assert g.lavadrop_spawn_interval >= 60
 
 

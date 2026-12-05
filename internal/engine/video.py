@@ -9,9 +9,16 @@ import threading
 
 MOVIEPY_AVAILABLE = False
 VideoFileClip = None
-# No Android (python-for-android), MoviePy/ffmpeg não compila de forma nativa;
-# utilizamos diretamente o modo compatível em Pygame (sequência de imagens + pygame.mixer.music).
-if not is_android():
+ANDROID_VIDEO_AVAILABLE = False
+# No Android (python-for-android), usamos reprodução nativa via pyjnius (VideoView);
+# no desktop, usamos MoviePy.
+if is_android():
+    try:
+        from jnius import autoclass, PythonJavaClass, java_method
+        ANDROID_VIDEO_AVAILABLE = True
+    except Exception as e:
+        print(f"pyjnius não disponível para vídeo nativo no Android: {e}")
+else:
     try:
         from moviepy import VideoFileClip as _VFC
         VideoFileClip = _VFC
@@ -56,6 +63,7 @@ class VideoPlayer:
 
         # Fallback com imagens estáticas
         self.fallback_images = []
+        self.fallback_rects = []
         self.fallback_mode = False
         self.fallback_index = 0
         self.fallback_delay = 4000  # 4000ms (4s) por imagem
@@ -68,6 +76,13 @@ class VideoPlayer:
         self.fallback_music_started = False
         # Contexto do fallback: 'opening' (padrão) ou 'ending'
         self.fallback_context = "opening"
+
+        # Estado do player nativo Android (VideoView em Dialog via pyjnius)
+        self.android_mode = False
+        self.android_video_path = None
+        self._android_dialog = None
+        self._android_video_view = None
+        self._android_refs = []
 
     def load_video(self, video_path):
         """Carregar vídeo para reprodução usando moviepy"""
@@ -107,6 +122,13 @@ class VideoPlayer:
             if not os.path.exists(full_path):
                 print(f"Arquivo de vídeo não encontrado: {full_path}")
                 return self.load_fallback_video()
+
+            # No Android, reproduzir o .mp4 nativamente via VideoView (pyjnius)
+            if is_android() and ANDROID_VIDEO_AVAILABLE:
+                self.android_mode = True
+                self.android_video_path = full_path
+                self.fallback_mode = False
+                return True
 
             # Tentar carregar com moviepy se disponível
             if MOVIEPY_AVAILABLE:
@@ -197,6 +219,7 @@ class VideoPlayer:
         """Carregar vídeo alternativo usando imagens estáticas"""
         self.fallback_mode = True
         self.fallback_images = []
+        self.fallback_rects = []
 
         def try_load_series(base_dir, label):
             """Tenta carregar uma série de frames (png/jpg) em base_dir.
@@ -213,14 +236,23 @@ class VideoPlayer:
                 img_path = next((p for p in candidates if os.path.exists(p)), None)
                 if img_path:
                     try:
-                        img = pygame.image.load(img_path).convert_alpha()
+                        img = pygame.image.load(img_path)
+                        try:
+                            img = img.convert()
+                        except Exception:
+                            pass
                         img_rect = img.get_rect()
                         # Calcular rect de exibição para esta imagem e redimensionar
                         self._calculate_fallback_rect((img_rect.width, img_rect.height))
                         img = pygame.transform.smoothscale(
                             img, (self.video_rect.width, self.video_rect.height)
-                        ).convert_alpha()
+                        )
+                        try:
+                            img = img.convert()
+                        except Exception:
+                            pass
                         self.fallback_images.append(img)
+                        self.fallback_rects.append(self.video_rect.copy())
                         loaded += 1
                     except Exception as e:
                         print(
@@ -280,10 +312,11 @@ class VideoPlayer:
         if not self.fallback_images:
             self._calculate_fallback_rect((400, 300))
             black_surface = pygame.Surface(
-                (self.video_rect.width, self.video_rect.height), pygame.SRCALPHA
+                (self.video_rect.width, self.video_rect.height)
             )
             black_surface.fill((0, 0, 0))
-            self.fallback_images.append(black_surface.convert_alpha())
+            self.fallback_images.append(black_surface)
+            self.fallback_rects.append(self.video_rect.copy())
             print("Fallback: nenhuma imagem encontrada; usando tela preta")
 
         # Duração: 5s por imagem + 1s de fade entre pares
@@ -294,12 +327,188 @@ class VideoPlayer:
         print(f"Modo fallback ativado com {len(self.fallback_images)} imagens")
         return True
 
+    def _start_android_video(self):
+        """Inicia reprodução nativa de vídeo MP4 no Android via VideoView em Dialog isolado."""
+        try:
+            PythonActivity = autoclass("org.kivy.android.PythonActivity")
+            Dialog = autoclass("android.app.Dialog")
+            R_style = autoclass("android.R$style")
+            RelativeLayout = autoclass("android.widget.RelativeLayout")
+            LayoutParams = autoclass("android.widget.RelativeLayout$LayoutParams")
+            VideoView = autoclass("android.widget.VideoView")
+            Color = autoclass("android.graphics.Color")
+            View = autoclass("android.view.View")
+            ViewGroupLayoutParams = autoclass("android.view.ViewGroup$LayoutParams")
+
+            activity = PythonActivity.mActivity
+            player_ref = self
+
+            class _OnCompletion(PythonJavaClass):
+                __javainterfaces__ = ["android/media/MediaPlayer$OnCompletionListener"]
+                __javacontext__ = "app"
+
+                @java_method("(Landroid/media/MediaPlayer;)V")
+                def onCompletion(self, mp):
+                    player_ref.finished = True
+                    player_ref.is_playing = False
+                    player_ref._remove_android_overlay()
+
+            class _OnError(PythonJavaClass):
+                __javainterfaces__ = ["android/media/MediaPlayer$OnErrorListener"]
+                __javacontext__ = "app"
+
+                @java_method("(Landroid/media/MediaPlayer;II)Z")
+                def onError(self, mp, what, extra):
+                    print(f"[VideoPlayer] Android VideoView erro: what={what}, extra={extra}")
+                    player_ref.finished = True
+                    player_ref.is_playing = False
+                    player_ref._remove_android_overlay()
+                    return True
+
+            class _OnTouch(PythonJavaClass):
+                __javainterfaces__ = ["android/view/View$OnTouchListener"]
+                __javacontext__ = "app"
+
+                @java_method("(Landroid/view/View;Landroid/view/MotionEvent;)Z")
+                def onTouch(self, view, event):
+                    if event.getAction() == 0:  # ACTION_DOWN: toque para pular vídeo
+                        player_ref.finished = True
+                        player_ref.is_playing = False
+                        player_ref._remove_android_overlay()
+                    return True
+
+            class _OnCancel(PythonJavaClass):
+                __javainterfaces__ = ["android/content/DialogInterface$OnCancelListener"]
+                __javacontext__ = "app"
+
+                @java_method("(Landroid/content/DialogInterface;)V")
+                def onCancel(self, dialog):
+                    player_ref.finished = True
+                    player_ref.is_playing = False
+                    player_ref._remove_android_overlay()
+
+            class _StartRunnable(PythonJavaClass):
+                __javainterfaces__ = ["java/lang/Runnable"]
+                __javacontext__ = "app"
+
+                @java_method("()V")
+                def run(self):
+                    try:
+                        dialog = Dialog(activity, R_style.Theme_Black_NoTitleBar_Fullscreen)
+                        dialog.setCancelable(True)
+
+                        layout = RelativeLayout(activity)
+                        layout.setBackgroundColor(Color.BLACK)
+
+                        vv = VideoView(activity)
+                        vv_params = LayoutParams(
+                            ViewGroupLayoutParams.MATCH_PARENT,
+                            ViewGroupLayoutParams.MATCH_PARENT,
+                        )
+                        vv_params.addRule(RelativeLayout.CENTER_IN_PARENT, RelativeLayout.TRUE)
+                        vv.setLayoutParams(vv_params)
+
+                        on_comp = _OnCompletion()
+                        on_err = _OnError()
+                        on_touch = _OnTouch()
+                        on_cancel = _OnCancel()
+                        player_ref._android_refs = [
+                            on_comp,
+                            on_err,
+                            on_touch,
+                            on_cancel,
+                            vv,
+                            layout,
+                            dialog,
+                        ]
+
+                        vv.setOnCompletionListener(on_comp)
+                        vv.setOnErrorListener(on_err)
+                        vv.setOnTouchListener(on_touch)
+                        layout.setOnTouchListener(on_touch)
+                        dialog.setOnCancelListener(on_cancel)
+                        vv.setVideoPath(player_ref.android_video_path)
+
+                        layout.addView(vv)
+                        dialog.setContentView(layout)
+                        player_ref._android_dialog = dialog
+                        player_ref._android_video_view = vv
+                        dialog.show()
+                        vv.start()
+                    except Exception as e:
+                        print(f"[VideoPlayer] Falha ao iniciar VideoView: {e}")
+                        player_ref.finished = True
+                        player_ref.is_playing = False
+
+            start_runnable = _StartRunnable()
+            self._android_refs.append(start_runnable)
+            try:
+                pygame.mixer.music.stop()
+            except Exception:
+                pass
+            activity.runOnUiThread(start_runnable)
+            return True
+        except Exception as e:
+            print(f"[VideoPlayer] Erro no setup Android VideoView: {e}")
+            return False
+
+    def _remove_android_overlay(self):
+        """Fecha o Dialog do VideoView na UI thread sem interferir na surface do SDL2."""
+        if not ANDROID_VIDEO_AVAILABLE:
+            return
+        try:
+            PythonActivity = autoclass("org.kivy.android.PythonActivity")
+            View = autoclass("android.view.View")
+            activity = PythonActivity.mActivity
+            player_ref = self
+
+            class _RemoveRunnable(PythonJavaClass):
+                __javainterfaces__ = ["java/lang/Runnable"]
+                __javacontext__ = "app"
+
+                @java_method("()V")
+                def run(self):
+                    try:
+                        if player_ref._android_video_view is not None:
+                            try:
+                                player_ref._android_video_view.stopPlayback()
+                            except Exception:
+                                pass
+                            try:
+                                player_ref._android_video_view.setVisibility(View.GONE)
+                            except Exception:
+                                pass
+                            player_ref._android_video_view = None
+                        if player_ref._android_dialog is not None:
+                            try:
+                                if player_ref._android_dialog.isShowing():
+                                    player_ref._android_dialog.dismiss()
+                            except Exception:
+                                pass
+                            player_ref._android_dialog = None
+                        player_ref._android_refs.clear()
+                    except Exception:
+                        pass
+
+            rm_runnable = _RemoveRunnable()
+            self._android_refs.append(rm_runnable)
+            activity.runOnUiThread(rm_runnable)
+        except Exception:
+            pass
+
     def start_playback(self):
         """Iniciar reprodução do vídeo"""
         if not self.is_playing:
             self.is_playing = True
             self.finished = False
             self.start_time = time.time()
+
+            if self.android_mode and ANDROID_VIDEO_AVAILABLE:
+                if self._start_android_video():
+                    return
+                # Se falhar ao iniciar VideoView nativo, degradar para fallback de imagens
+                self.android_mode = False
+                self.load_fallback_video()
 
             if self.fallback_mode:
                 self.fallback_index = 0
@@ -398,6 +607,10 @@ class VideoPlayer:
         if not self.is_playing:
             return
 
+        if self.android_mode:
+            # VideoView nativo gerencia frames/áudio na UI thread; callbacks marcam finished
+            return
+
         if self.fallback_mode:
             # Modo fallback com imagens (5s por imagem + fade de 1s)
             current_time = pygame.time.get_ticks()
@@ -449,11 +662,16 @@ class VideoPlayer:
         if self.fallback_mode:
             # Desenhar imagem fallback com transição por esmaecimento
             if self.fallback_index < len(self.fallback_images):
+                cur_rect = (
+                    self.fallback_rects[self.fallback_index]
+                    if self.fallback_index < len(self.fallback_rects)
+                    else self.video_rect
+                )
                 elapsed = pygame.time.get_ticks() - self.last_fallback_time
                 if elapsed < self.fallback_delay or self.fallback_fade <= 0:
                     # Exibir imagem atual normalmente (centralizada e ajustada)
                     screen.blit(
-                        self.fallback_images[self.fallback_index], self.video_rect
+                        self.fallback_images[self.fallback_index], cur_rect
                     )
                 else:
                     # Crossfade entre imagem atual e próxima
@@ -473,27 +691,32 @@ class VideoPlayer:
                         if next_index < len(self.fallback_images)
                         else None
                     )
+                    next_rect = (
+                        self.fallback_rects[next_index]
+                        if next_index < len(self.fallback_rects)
+                        else cur_rect
+                    )
 
                     # Esmaecer imagem atual (fade-out)
                     alpha_cur = int(255 * (1.0 - t))
                     cur_img.set_alpha(alpha_cur)
-                    screen.blit(cur_img, self.video_rect)
+                    screen.blit(cur_img, cur_rect)
                     cur_img.set_alpha(255)
 
                     if next_img:
                         # Esmaecer imagem próxima (fade-in)
                         alpha_next = int(255 * t)
                         next_img.set_alpha(alpha_next)
-                        screen.blit(next_img, self.video_rect)
+                        screen.blit(next_img, next_rect)
                         next_img.set_alpha(255)
                     else:
                         # Sem próxima imagem: esmaecer para preto
                         black = pygame.Surface(
-                            (self.video_rect.width, self.video_rect.height)
+                            (cur_rect.width, cur_rect.height)
                         )
                         black.fill((0, 0, 0))
                         black.set_alpha(int(255 * t))
-                        screen.blit(black, self.video_rect)
+                        screen.blit(black, cur_rect)
         else:
             # Desenhar frame do vídeo
             if self.current_frame and self.video_rect:
@@ -502,6 +725,9 @@ class VideoPlayer:
     def stop(self):
         """Parar reprodução do vídeo"""
         self.is_playing = False
+
+        if self.android_mode:
+            self._remove_android_overlay()
 
         # Parar áudio se estiver tocando
         if self.audio_thread and self.audio_thread.is_alive():
@@ -550,4 +776,5 @@ class VideoPlayer:
 
         self.current_frame = None
         self.fallback_images.clear()
+        self.fallback_rects.clear()
         self.finished = False

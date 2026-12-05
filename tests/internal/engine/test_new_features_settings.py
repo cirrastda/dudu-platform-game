@@ -6,6 +6,11 @@ from internal.engine.game import Game, GameState
 
 def _make_game_dev():
     g = Game()
+    # Garantir estado padrão mesmo se algum teste anterior tiver mockado Music/Mixer
+    if not hasattr(g, "music_volume"):
+        g.music_volume = 0.7
+    if not hasattr(g, "music_volumes"):
+        g.music_volumes = {}
     g.music.play_menu_music = lambda *_a, **_k: None
     g.music.play_level_music = lambda *_a, **_k: None
     g.music.play_music = lambda *_a, **_k: None

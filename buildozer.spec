@@ -23,7 +23,8 @@ version = 0.0.3
 
 # (list) Application requirements
 # Apenas dependências compatíveis com python-for-android (Pygame via SDL2)
-requirements = python3,pygame
+# Python 3.10.12 + p4a v2024.01.21 garantem compatibilidade do header longintrepr.h com pygame
+requirements = python3==3.10.12,hostpython3==3.10.12,pygame,pyjnius
 
 # (str) Icon of the application
 icon.filename = %(source.dir)s/imagens/icones/icon_desktop_new.png
@@ -72,6 +73,9 @@ android.debug_artifact = apk
 
 # (str) Bootstrap to use for android builds (SDL2 para Pygame)
 p4a.bootstrap = sdl2
+
+# (str) python-for-android branch/tag to use (fixado para evitar quebras com Python 3.14)
+p4a.branch = v2024.01.21
 
 [buildozer]
 

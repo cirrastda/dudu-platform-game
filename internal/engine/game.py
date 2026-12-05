@@ -29,6 +29,7 @@ from internal.utils.constants import (
 from internal.utils.edition import GameEdition
 from internal.resources.image import Image
 from internal.engine.joystick import Joystick
+from internal.engine.touch_controls import TouchControls
 from internal.engine.video import VideoPlayer
 from internal.resources.bullet import Bullet
 from internal.resources.explosion import Explosion
@@ -395,8 +396,9 @@ class Game:
         self.next_extra_life_score = self.extra_life_milestones[0]
         self.extra_lives_earned = 0  # Contador de vidas extras ganhas
 
-        # Sistema de joystick
+        # Sistema de joystick e controles virtuais touch (mobile)
         Joystick.init(self)
+        self.touch_controls = TouchControls()
 
         # Sistema de vídeo
         self.video_player = VideoPlayer()

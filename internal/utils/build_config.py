@@ -1,9 +1,10 @@
 import os
 
-# Flag de controle de modo debug embutida no build.
-# Em builds de teste (debug), o workflow ajusta para True.
-# Em builds de produção (release), permanece False.
+# Flags de controle embutidas no build.
+# Em builds de teste (debug), o workflow ajusta BUILD_DEBUG_MODE para True.
+# Em builds Demo, o workflow ajusta BUILD_DEMO_MODE para True.
 BUILD_DEBUG_MODE = False
+BUILD_DEMO_MODE = False
 
 
 def is_android() -> bool:

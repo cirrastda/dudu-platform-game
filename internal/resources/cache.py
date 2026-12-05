@@ -35,24 +35,31 @@ class ResourceCache:
             # Carregar imagem do disco usando caminho correto
             full_path = resource_path(path)
             image = pygame.image.load(full_path)
-            # Converter para formato otimizado de exibição (com alpha)
             try:
-                image = image.convert_alpha()
+                has_alpha = bool(image.get_flags() & pygame.SRCALPHA)
             except Exception:
+                has_alpha = True
+
+            # Converter para formato otimizado: .convert() se opaca (blit rápido),
+            # .convert_alpha() se a imagem realmente possui canal alpha.
+            def _opt_convert(surf):
+                if not has_alpha:
+                    try:
+                        return surf.convert()
+                    except Exception:
+                        return surf
                 try:
-                    image = image.convert()
-                except Exception:
-                    pass
-            if scale:
-                image = pygame.transform.scale(image, scale)
-                # Garantir que a surface escalada também esteja convertida
-                try:
-                    image = image.convert_alpha()
+                    return surf.convert_alpha()
                 except Exception:
                     try:
-                        image = image.convert()
+                        return surf.convert()
                     except Exception:
-                        pass
+                        return surf
+
+            image = _opt_convert(image)
+            if scale:
+                image = pygame.transform.scale(image, scale)
+                image = _opt_convert(image)
 
             # Armazenar no cache
             self.image_cache[cache_key] = image
