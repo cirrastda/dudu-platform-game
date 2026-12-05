@@ -117,14 +117,18 @@ class Screen(metaclass=_ScreenMeta):
 
                 Screen._recalculate_layout(screen_manager)
 
-                # Criar surface do jogo - esta será a "tela" que todos os objetos usam
-                screen_manager.game_surface = pg.Surface(
-                    (screen_manager.game_width, screen_manager.game_height)
-                )
-                try:
-                    screen_manager.game_surface = screen_manager.game_surface.convert()
-                except Exception:
-                    pass
+                # Quando SDL SCALED está ativo, desenhar direto em real_screen elimina uma cópia 1200x800 por frame
+                if screen_manager._uses_sdl_scaled:
+                    screen_manager.game_surface = screen_manager.real_screen
+                else:
+                    # Criar surface do jogo - esta será a "tela" que todos os objetos usam
+                    screen_manager.game_surface = pg.Surface(
+                        (screen_manager.game_width, screen_manager.game_height)
+                    )
+                    try:
+                        screen_manager.game_surface = screen_manager.game_surface.convert()
+                    except Exception:
+                        pass
 
                 # IMPORTANTE: fazer game.screen apontar para a surface do jogo
                 # Isso mantém compatibilidade total com o código existente
@@ -215,7 +219,8 @@ class Screen(metaclass=_ScreenMeta):
             and screen_manager.offset_x == 0
             and screen_manager.offset_y == 0
         ):
-            screen_manager.real_screen.blit(screen_manager.game_surface, (0, 0))
+            if screen_manager.game_surface is not screen_manager.real_screen:
+                screen_manager.real_screen.blit(screen_manager.game_surface, (0, 0))
             pygame.display.flip()
             return
 
