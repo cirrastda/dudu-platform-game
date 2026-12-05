@@ -23,6 +23,7 @@ from internal.engine.screen import Screen
 from internal.engine.state import GameState
 from internal.engine.title import TitleScreen
 from internal.engine.info import Info
+from internal.utils.build_config import is_android
 
 
 class Draw:
@@ -186,7 +187,6 @@ class Draw:
             # Desenhar o vídeo de abertura
             game.video_player.draw(game.screen)
             try:
-                from internal.utils.build_config import is_android
                 if is_android():
                     skip_txt = game.menu_small_font.render("Toque na tela para pular", True, LIGHT_GRAY)
                     game.screen.blit(skip_txt, skip_txt.get_rect(bottomright=(WIDTH - 24, HEIGHT - 20)))
@@ -199,7 +199,6 @@ class Draw:
             # Desenhar o vídeo de ending
             game.ending_video_player.draw(game.screen)
             try:
-                from internal.utils.build_config import is_android
                 if is_android():
                     skip_txt = game.menu_small_font.render("Toque na tela para pular", True, LIGHT_GRAY)
                     game.screen.blit(skip_txt, skip_txt.get_rect(bottomright=(WIDTH - 24, HEIGHT - 20)))
@@ -235,15 +234,25 @@ class Draw:
 
             # Opções do menu
             menu_start_y = 300
+            android_ui = is_android()
             for i, option in enumerate(game.menu_options):
-                color = YELLOW if i == game.menu_selected else WHITE
+                is_sel = i == game.menu_selected
+                color = YELLOW if is_sel else WHITE
                 option_text = game.menu_font.render(option, True, color)
-                option_rect = option_text.get_rect(
-                    center=(WIDTH // 2, menu_start_y + i * 60)
-                )
+                center_pos = (WIDTH // 2, menu_start_y + i * 60)
+                option_rect = option_text.get_rect(center=center_pos)
 
-                # Destacar opção selecionada com retângulo
-                if i == game.menu_selected:
+                if android_ui:
+                    btn_rect = pygame.Rect(0, 0, 360, 48)
+                    btn_rect.center = center_pos
+                    fill_col = BLUE if is_sel else DARK_BLUE
+                    border_col = GOLD if is_sel else LIGHT_BLUE
+                    try:
+                        pygame.draw.rect(game.screen, fill_col, btn_rect, border_radius=12)
+                        pygame.draw.rect(game.screen, border_col, btn_rect, 2, border_radius=12)
+                    except Exception:
+                        pygame.draw.rect(game.screen, fill_col, btn_rect)
+                elif is_sel:
                     pygame.draw.rect(
                         game.screen, DARK_BLUE, option_rect.inflate(20, 10)
                     )
@@ -1695,18 +1704,34 @@ class Draw:
             # Mensagens
             msg1 = game.menu_small_font.render("O jogo salvo será apagado.", True, WHITE)
             msg2 = game.menu_small_font.render("Deseja continuar?", True, WHITE)
-            game.screen.blit(msg1, msg1.get_rect(center=(WIDTH // 2, box.centery + 10)))
-            game.screen.blit(msg2, msg2.get_rect(center=(WIDTH // 2, box.centery + 38)))
-            
-            # Instruções
-            button_names = self.get_button_names(game, button_a=0, button_b=1)
-            if button_names:
-                btn_a, btn_b = button_names
-                instr = f"[{btn_a}] Continuar  [{btn_b}] Voltar"
+            game.screen.blit(msg1, msg1.get_rect(center=(WIDTH // 2, box.centery + 2)))
+            game.screen.blit(msg2, msg2.get_rect(center=(WIDTH // 2, box.centery + 28)))
+
+            if is_android():
+                btn_yes = pygame.Rect(WIDTH // 2 - 190, box.bottom - 58, 165, 42)
+                btn_no = pygame.Rect(WIDTH // 2 + 25, box.bottom - 58, 165, 42)
+                try:
+                    pygame.draw.rect(game.screen, BLUE, btn_yes, border_radius=10)
+                    pygame.draw.rect(game.screen, GOLD, btn_yes, 2, border_radius=10)
+                    pygame.draw.rect(game.screen, DARK_GRAY, btn_no, border_radius=10)
+                    pygame.draw.rect(game.screen, LIGHT_GRAY, btn_no, 2, border_radius=10)
+                except Exception:
+                    pygame.draw.rect(game.screen, BLUE, btn_yes)
+                    pygame.draw.rect(game.screen, DARK_GRAY, btn_no)
+                yes_txt = game.menu_small_font.render("Continuar", True, YELLOW)
+                no_txt = game.menu_small_font.render("Voltar", True, WHITE)
+                game.screen.blit(yes_txt, yes_txt.get_rect(center=btn_yes.center))
+                game.screen.blit(no_txt, no_txt.get_rect(center=btn_no.center))
             else:
-                instr = "Enter: Continuar  ESC: Voltar"
-            inst = game.menu_small_font.render(instr, True, LIGHT_GRAY)
-            game.screen.blit(inst, inst.get_rect(center=(WIDTH // 2, box.bottom - 30)))
+                # Instruções (Desktop / Joystick)
+                button_names = self.get_button_names(game, button_a=0, button_b=1)
+                if button_names:
+                    btn_a, btn_b = button_names
+                    instr = f"[{btn_a}] Continuar  [{btn_b}] Voltar"
+                else:
+                    instr = "Enter: Continuar  ESC: Voltar"
+                inst = game.menu_small_font.render(instr, True, LIGHT_GRAY)
+                game.screen.blit(inst, inst.get_rect(center=(WIDTH // 2, box.bottom - 30)))
 
         elif game.state == GameState.CONFIRM_EXIT_TO_MENU:
             self.draw_ocean_background(game.screen)
@@ -1750,18 +1775,34 @@ class Draw:
             # Mensagens
             msg1 = game.menu_small_font.render("Você perderá o progresso da fase atual.", True, WHITE)
             msg2 = game.menu_small_font.render("Deseja continuar?", True, WHITE)
-            game.screen.blit(msg1, msg1.get_rect(center=(WIDTH // 2, box.centery + 10)))
-            game.screen.blit(msg2, msg2.get_rect(center=(WIDTH // 2, box.centery + 38)))
-            
-            # Instruções
-            button_names = self.get_button_names(game, button_a=0, button_b=1)
-            if button_names:
-                btn_a, btn_b = button_names
-                instr = f"[{btn_a}] Sair  [{btn_b}] Voltar"
+            game.screen.blit(msg1, msg1.get_rect(center=(WIDTH // 2, box.centery + 2)))
+            game.screen.blit(msg2, msg2.get_rect(center=(WIDTH // 2, box.centery + 28)))
+
+            if is_android():
+                btn_exit = pygame.Rect(WIDTH // 2 - 190, box.bottom - 58, 165, 42)
+                btn_back = pygame.Rect(WIDTH // 2 + 25, box.bottom - 58, 165, 42)
+                try:
+                    pygame.draw.rect(game.screen, (170, 40, 40), btn_exit, border_radius=10)
+                    pygame.draw.rect(game.screen, (240, 110, 110), btn_exit, 2, border_radius=10)
+                    pygame.draw.rect(game.screen, DARK_GRAY, btn_back, border_radius=10)
+                    pygame.draw.rect(game.screen, LIGHT_GRAY, btn_back, 2, border_radius=10)
+                except Exception:
+                    pygame.draw.rect(game.screen, (170, 40, 40), btn_exit)
+                    pygame.draw.rect(game.screen, DARK_GRAY, btn_back)
+                exit_txt = game.menu_small_font.render("Sair", True, WHITE)
+                back_txt = game.menu_small_font.render("Voltar", True, WHITE)
+                game.screen.blit(exit_txt, exit_txt.get_rect(center=btn_exit.center))
+                game.screen.blit(back_txt, back_txt.get_rect(center=btn_back.center))
             else:
-                instr = "Enter: Sair  ESC: Voltar"
-            inst = game.menu_small_font.render(instr, True, LIGHT_GRAY)
-            game.screen.blit(inst, inst.get_rect(center=(WIDTH // 2, box.bottom - 30)))
+                # Instruções (Desktop / Joystick)
+                button_names = self.get_button_names(game, button_a=0, button_b=1)
+                if button_names:
+                    btn_a, btn_b = button_names
+                    instr = f"[{btn_a}] Sair  [{btn_b}] Voltar"
+                else:
+                    instr = "Enter: Sair  ESC: Voltar"
+                inst = game.menu_small_font.render(instr, True, LIGHT_GRAY)
+                game.screen.blit(inst, inst.get_rect(center=(WIDTH // 2, box.bottom - 30)))
 
         elif game.state == GameState.DEMO_END_MESSAGE:
             self.draw_ocean_background(game.screen)

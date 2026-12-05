@@ -248,7 +248,12 @@ class Events:
                 game.state = game.previous_state_before_options or GameState.MAIN_MENU
                 game.previous_state_before_options = None
         elif game.state == GameState.CONFIRM_NEW_GAME:
-            if gx < WIDTH // 2:
+            box_bottom = HEIGHT // 2 + 120
+            btn_yes = pygame.Rect(WIDTH // 2 - 190, box_bottom - 58, 165, 42)
+            btn_no = pygame.Rect(WIDTH // 2 + 25, box_bottom - 58, 165, 42)
+            if btn_yes.inflate(16, 16).collidepoint(gx, gy) or (
+                not btn_no.inflate(16, 16).collidepoint(gx, gy) and gx < WIDTH // 2
+            ):
                 try:
                     game._clear_autosave()
                 except Exception:
@@ -263,7 +268,12 @@ class Events:
             else:
                 game.state = GameState.MAIN_MENU
         elif game.state == GameState.CONFIRM_EXIT_TO_MENU:
-            if gx < WIDTH // 2:
+            box_bottom = HEIGHT // 2 + 120
+            btn_exit = pygame.Rect(WIDTH // 2 - 190, box_bottom - 58, 165, 42)
+            btn_back = pygame.Rect(WIDTH // 2 + 25, box_bottom - 58, 165, 42)
+            if btn_exit.inflate(16, 16).collidepoint(gx, gy) or (
+                not btn_back.inflate(16, 16).collidepoint(gx, gy) and gx < WIDTH // 2
+            ):
                 game.state = GameState.MAIN_MENU
             else:
                 game.state = GameState.PAUSED

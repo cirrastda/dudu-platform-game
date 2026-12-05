@@ -288,22 +288,26 @@ def test_full_android_lifecycle_touch_flow(monkeypatch):
     assert p.on_ground is True
     assert p.current_animation == "idle"
 
-    # 7. Multi-touch: segurar Direita + Pulo simultaneamente
+    # 7. Multi-touch com joystick analógico flutuante (lado esquerdo) + Pulo (lado direito)
     tc = TouchControls()
     g.touch_controls = tc
-    right_btn = tc.buttons["right"]
     jump_btn = tc.buttons["jump"]
     pause_btn = tc.buttons["pause"]
 
-    ev_right = pygame.event.Event(
+    # Tocar em qualquer ponto da metade esquerda cria o analógico ali; arrastar para a direita move
+    ev_stick_down = pygame.event.Event(
         pygame.FINGERDOWN,
-        {"finger_id": 10, "x": right_btn.centerx / WIDTH, "y": right_btn.centery / HEIGHT},
+        {"finger_id": 10, "x": 0.20, "y": 0.72},
+    )
+    ev_stick_right = pygame.event.Event(
+        pygame.FINGERMOTION,
+        {"finger_id": 10, "x": 0.26, "y": 0.72},
     )
     ev_jump = pygame.event.Event(
         pygame.FINGERDOWN,
         {"finger_id": 11, "x": jump_btn.centerx / WIDTH, "y": jump_btn.centery / HEIGHT},
     )
-    monkeypatch.setattr(pygame.event, "get", lambda: [ev_right, ev_jump])
+    monkeypatch.setattr(pygame.event, "get", lambda: [ev_stick_down, ev_stick_right, ev_jump])
     g.handle_events()
     state = tc.get_state()
     assert state["right"] is True
@@ -313,6 +317,23 @@ def test_full_android_lifecycle_touch_flow(monkeypatch):
     assert p.vel_x > 0
     assert p.vel_y < 0
 
+    # Arrastar analógico para baixo ativa agachar e para a esquerda move à esquerda
+    ev_stick_left_crouch = pygame.event.Event(
+        pygame.FINGERMOTION,
+        {"finger_id": 10, "x": 0.14, "y": 0.80},
+    )
+    monkeypatch.setattr(pygame.event, "get", lambda: [ev_stick_left_crouch])
+    g.handle_events()
+    state2 = tc.get_state()
+    assert state2["left"] is True
+    assert state2["crouch"] is True
+
+    # Soltar o dedo do analógico retorna para neutro
+    ev_stick_up = pygame.event.Event(pygame.FINGERUP, {"finger_id": 10, "x": 0.14, "y": 0.80})
+    monkeypatch.setattr(pygame.event, "get", lambda: [ev_stick_up])
+    g.handle_events()
+    assert tc.get_state()["left"] is False
+
     # 8. Toque no botão de pausa -> PAUSED
     ev_pause = pygame.event.Event(
         pygame.FINGERDOWN,
@@ -321,6 +342,33 @@ def test_full_android_lifecycle_touch_flow(monkeypatch):
     monkeypatch.setattr(pygame.event, "get", lambda: [ev_pause])
     g.handle_events()
     assert g.state == GameState.PAUSED
+
+    # 9. Desenhar MAIN_MENU e CONFIRM_EXIT_TO_MENU no Android (botões touch) e testar toque em Voltar / Sair
+    g.state = GameState.MAIN_MENU
+    g.draw()
+    g.state = GameState.CONFIRM_EXIT_TO_MENU
+    g.draw()
+
+    box_bottom = HEIGHT // 2 + 120
+    btn_back = pygame.Rect(WIDTH // 2 + 25, box_bottom - 58, 165, 42)
+    btn_exit = pygame.Rect(WIDTH // 2 - 190, box_bottom - 58, 165, 42)
+
+    ev_back = pygame.event.Event(
+        pygame.FINGERDOWN,
+        {"finger_id": 13, "x": btn_back.centerx / WIDTH, "y": btn_back.centery / HEIGHT},
+    )
+    monkeypatch.setattr(pygame.event, "get", lambda: [ev_back])
+    g.handle_events()
+    assert g.state == GameState.PAUSED
+
+    g.state = GameState.CONFIRM_EXIT_TO_MENU
+    ev_exit = pygame.event.Event(
+        pygame.FINGERDOWN,
+        {"finger_id": 14, "x": btn_exit.centerx / WIDTH, "y": btn_exit.centery / HEIGHT},
+    )
+    monkeypatch.setattr(pygame.event, "get", lambda: [ev_exit])
+    g.handle_events()
+    assert g.state == GameState.MAIN_MENU
 
 
 def test_screen_present_reuses_scaled_buffer_and_touch_cache(monkeypatch):
@@ -348,14 +396,15 @@ def test_screen_present_reuses_scaled_buffer_and_touch_cache(monkeypatch):
     tc_desktop = TouchControls()
     assert tc_desktop.enabled is False
     tc_desktop.draw(sm.game_surface)
-    assert tc_desktop._cached_surfaces == {}
+    assert tc_desktop._cached_buttons == {}
 
-    # Mobile/habilitado: pré-renderiza 12 superfícies (6 botões x 2 estados) e reutiliza
+    # Mobile/habilitado: pré-renderiza botões circulares (4 botões x 2 estados = 8) + analógico e reutiliza
     monkeypatch.setenv("ENABLE_TOUCH_CONTROLS", "1")
     tc_mobile = TouchControls()
     assert tc_mobile.enabled is True
     tc_mobile.draw(sm.game_surface)
-    assert len(tc_mobile._cached_surfaces) == 12
-    cached_ref = tc_mobile._cached_surfaces[("jump", False)]
+    assert len(tc_mobile._cached_buttons) == 8
+    assert tc_mobile._stick_base_active is not None
+    cached_ref = tc_mobile._cached_buttons[("jump", False)]
     tc_mobile.draw(sm.game_surface)
-    assert tc_mobile._cached_surfaces[("jump", False)] is cached_ref
+    assert tc_mobile._cached_buttons[("jump", False)] is cached_ref
