@@ -186,6 +186,18 @@ class Update:
             pass
 
         if g.state == GameState.SPLASH:
+            # No Android, aguardar a transição do presplash nativo antes de iniciar o timer do 1º logo
+            try:
+                from internal.utils.build_config import is_android
+                if is_android() and g.splash_timer == 0:
+                    if not hasattr(g, "_android_splash_warmup"):
+                        g._android_splash_warmup = 45
+                    if g._android_splash_warmup > 0:
+                        g._android_splash_warmup -= 1
+                        return
+            except Exception:
+                pass
+
             # Atualizar timer do splash screen
             g.splash_timer += 1
 
