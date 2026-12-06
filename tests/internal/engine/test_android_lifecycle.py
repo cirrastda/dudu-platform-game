@@ -485,3 +485,74 @@ def test_screen_android_uses_sdl_scaled_without_cpu_scaling(monkeypatch):
     Screen.present(game)
     # Em modo SDL SCALED, não deve alocar buffer de escala em CPU
     assert sm._scaled_surface is None
+
+    # VIDEORESIZE com tamanho lógico (1200x800) não deve sobrescrever a resolução física (2400x1080)
+    Screen.handle_resize(game, WIDTH, HEIGHT)
+    assert sm.screen_width == 2400
+    assert sm.screen_height == 1080
+    assert sm.offset_x > 0
+
+
+def test_widescreen_android_touch_buttons_stay_aligned_after_videoresize(monkeypatch):
+    monkeypatch.setenv("ANDROID_ARGUMENT", "/data/app")
+    monkeypatch.setattr(
+        Screen,
+        "init",
+        lambda game: (
+            setattr(game, "screen", pygame.Surface((WIDTH, HEIGHT))),
+            setattr(game, "screen_manager", Screen()),
+        ),
+    )
+
+    g = Game()
+    g.music.play_menu_music = lambda *_a, **_k: None
+    g.music.play_level_music = lambda *_a, **_k: None
+    g.music.play_music = lambda *_a, **_k: None
+    g.state = GameState.PLAYING
+
+    # Simular tela widescreen 2400x1080 com SDL SCALED ativo (letterbox lateral)
+    sm = g.screen_manager
+    sm._uses_sdl_scaled = True
+    sm.screen_width = 2400
+    sm.screen_height = 1080
+    Screen._recalculate_layout(sm)
+    assert sm.offset_x > 0
+
+    # Simular eventos VIDEORESIZE / WINDOWSIZECHANGED emitidos pelo SDL2 com tamanho lógico
+    ev_resize = pygame.event.Event(pygame.VIDEORESIZE, {"w": WIDTH, "h": HEIGHT})
+    monkeypatch.setattr(pygame.event, "get", lambda: [ev_resize])
+    g.handle_events()
+    assert sm.screen_width == 2400
+    assert sm.screen_height == 1080
+
+    # Converter centro real de cada botão (jump, shoot, crouch) para coordenada normalizada física (0..1)
+    tc = TouchControls()
+    g.touch_controls = tc
+    plat = Platform(0, 500, 400, 20)
+    p = Player(100, 500 - 95)
+
+    for idx, action in enumerate(("shoot", "crouch", "jump"), start=1):
+        btn = tc.buttons[action]
+        phys_x = sm.offset_x + btn.centerx * sm.scale_x
+        phys_y = sm.offset_y + btn.centery * sm.scale_y
+        ev_down = pygame.event.Event(
+            pygame.FINGERDOWN,
+            {"finger_id": idx, "x": phys_x / sm.screen_width, "y": phys_y / sm.screen_height},
+        )
+        ev_up = pygame.event.Event(
+            pygame.FINGERUP,
+            {"finger_id": idx, "x": phys_x / sm.screen_width, "y": phys_y / sm.screen_height},
+        )
+        monkeypatch.setattr(pygame.event, "get", lambda e=ev_down: [e])
+        g.handle_events()
+        st = tc.get_state()
+        assert st[action] is True, f"Botão {action} não foi ativado no toque alinhado"
+        p.update([plat], game=g)
+        if action == "shoot":
+            assert len(p.bullets) >= 1
+        elif action == "crouch":
+            assert p.is_crouching is True
+        elif action == "jump":
+            assert p.vel_y < 0
+        monkeypatch.setattr(pygame.event, "get", lambda e=ev_up: [e])
+        g.handle_events()

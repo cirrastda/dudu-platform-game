@@ -338,6 +338,10 @@ class Screen(metaclass=_ScreenMeta):
         if not hasattr(game, "screen_manager") or width <= 0 or height <= 0:
             return
         sm = game.screen_manager
+        # Em modo SDL SCALED, eventos VIDEORESIZE reportam o tamanho lógico (1200x800),
+        # não o tamanho físico usado para converter coordenadas normalizadas de toque.
+        if getattr(sm, "_uses_sdl_scaled", False):
+            return
         sm.screen_width = width
         sm.screen_height = height
         Screen._recalculate_layout(sm)

@@ -27,9 +27,9 @@ class TouchControls:
 
         # Botões ergonômicos no lado direito (arco natural do polegar direito)
         self.button_specs = {
-            "jump": ((WIDTH - 105, HEIGHT - 130), 54),
-            "shoot": ((WIDTH - 235, HEIGHT - 95), 46),
-            "crouch": ((WIDTH - 220, HEIGHT - 210), 36),
+            "jump": ((WIDTH - 110, HEIGHT - 125), 56),
+            "shoot": ((WIDTH - 245, HEIGHT - 95), 46),
+            "crouch": ((WIDTH - 245, HEIGHT - 205), 42),
             "pause": ((WIDTH - 48, 44), 26),
         }
         # Rects compatíveis para hit-test e testes
@@ -40,7 +40,7 @@ class TouchControls:
         self.labels = {
             "jump": "PULO",
             "shoot": "TIRO",
-            "crouch": "v",
+            "crouch": "ABAIXAR",
             "pause": "II",
         }
 
