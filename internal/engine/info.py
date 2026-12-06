@@ -4,12 +4,59 @@ import pygame
 
 
 class Info:
+    @staticmethod
+    def _get_cache(game):
+        cache = getattr(game, "_hud_cache", None)
+        if not isinstance(cache, dict):
+            cache = {"fonts": {}, "texts": {}, "icons": {}}
+            try:
+                setattr(game, "_hud_cache", cache)
+            except Exception:
+                pass
+        return cache
+
+    @staticmethod
+    def _get_hud_font(cache: dict, size: int):
+        fonts = cache["fonts"]
+        cached = fonts.get(size)
+        if cached is not None:
+            return cached
+        try:
+            f = pygame.font.SysFont("Segoe UI", size, bold=True)
+        except Exception:
+            try:
+                f = pygame.font.SysFont("Arial", size, bold=True)
+            except Exception:
+                f = pygame.font.Font(None, size)
+                try:
+                    if hasattr(f, "set_bold"):
+                        f.set_bold(True)
+                except Exception:
+                    pass
+        fonts[size] = f
+        return f
+
+    @staticmethod
+    def _render_cached(cache: dict, font_obj, size: int, text: str, color):
+        texts = cache["texts"]
+        color_key = tuple(color) if hasattr(color, "__iter__") else color
+        key = (size, text, color_key, id(font_obj))
+        surf = texts.get(key)
+        if surf is not None:
+            return surf
+        if len(texts) > 64:
+            texts.clear()
+        surf = font_obj.render(text, True, color)
+        texts[key] = surf
+        return surf
+
     def display(game, screen, font, color):
         margin = 10
         spacing = 8
+        cache = Info._get_cache(game)
 
         # Não modificar a fonte recebida (menu/UI geral);
-        # criar fontes específicas do HUD localmente.
+        # criar/reutilizar fontes específicas do HUD com cache por instância de Game.
 
         # Calcular tamanho da fonte superior (menor que a do rodapé)
         try:
@@ -18,36 +65,11 @@ class Info:
             base_h = 40
         # Reduzir mais a fonte do topo para ficar mais discreta
         top_h = max(24, int(base_h * 0.65))
-        # Criar fontes do HUD com fallback seguro
-        try:
-            top_font = pygame.font.SysFont("Segoe UI", top_h, bold=True)
-        except Exception:
-            try:
-                top_font = pygame.font.SysFont("Arial", top_h, bold=True)
-            except Exception:
-                top_font = pygame.font.Font(None, top_h)
-                try:
-                    if hasattr(top_font, "set_bold"):
-                        top_font.set_bold(True)
-                except Exception:
-                    pass
-
-        # Fonte da barra inferior (vidas, etc.) baseada na altura base
-        try:
-            bottom_font = pygame.font.SysFont("Segoe UI", base_h, bold=True)
-        except Exception:
-            try:
-                bottom_font = pygame.font.SysFont("Arial", base_h, bold=True)
-            except Exception:
-                bottom_font = pygame.font.Font(None, base_h)
-                try:
-                    if hasattr(bottom_font, "set_bold"):
-                        bottom_font.set_bold(True)
-                except Exception:
-                    pass
+        top_font = Info._get_hud_font(cache, top_h)
+        bottom_font = Info._get_hud_font(cache, base_h)
 
         # Topo Esquerdo: Fase atual
-        level_text = top_font.render(f"Fase: {game.current_level}", True, color)
+        level_text = Info._render_cached(cache, top_font, top_h, f"Fase: {game.current_level}", color)
         screen.blit(level_text, (margin, margin))
 
         # Em modo development, exibir a dificuldade logo abaixo
@@ -70,17 +92,17 @@ class Info:
                 diff_label = "Difícil"
             else:
                 diff_label = "Normal"
-            diff_text = top_font.render(f"Dificuldade: {diff_label}", True, color)
+            diff_text = Info._render_cached(cache, top_font, top_h, f"Dificuldade: {diff_label}", color)
             screen.blit(diff_text, (margin, margin + level_text.get_height() + spacing))
 
         # Topo Direito: Pontos atuais (rótulo atualizado)
-        score_text = top_font.render(f"Pontos: {game.score}", True, color)
+        score_text = Info._render_cached(cache, top_font, top_h, f"Pontos: {game.score}", color)
         score_pos_x = WIDTH - margin - score_text.get_width()
         screen.blit(score_text, (score_pos_x, margin))
 
         # Inferior Esquerdo: Ícone de vida + número de vidas
         life_icon = getattr(game, "extra_life_img", None)
-        lives_value_text = bottom_font.render(f"x {getattr(game, 'lives', 0)}", True, color)
+        lives_value_text = Info._render_cached(cache, bottom_font, base_h, f"x {getattr(game, 'lives', 0)}", color)
         # Tamanho de ícones do HUD proporcional à altura da fonte
         hud_icon_size = max(32, base_h)
 
@@ -114,17 +136,28 @@ class Info:
                 pass
             return surf
 
-        if isinstance(life_icon, pygame.Surface):
+        def _get_scaled_icon(src_img):
+            icons = cache["icons"]
+            key = (id(src_img), hud_icon_size)
+            cached = icons.get(key)
+            if cached is not None and cached[0] is src_img:
+                return cached[1]
             try:
-                scaled_life = pygame.transform.smoothscale(
-                    life_icon, (hud_icon_size, hud_icon_size)
+                scaled_surf = pygame.transform.smoothscale(
+                    src_img, (hud_icon_size, hud_icon_size)
                 )
             except Exception:
-                scaled_life = pygame.transform.scale(
-                    life_icon, (hud_icon_size, hud_icon_size)
+                scaled_surf = pygame.transform.scale(
+                    src_img, (hud_icon_size, hud_icon_size)
                 )
-            # Garantir que o fundo do ícone no HUD seja transparente
-            scaled_life = _transparent_background(scaled_life)
+            scaled_surf = _transparent_background(scaled_surf)
+            if len(icons) > 32:
+                icons.clear()
+            icons[key] = (src_img, scaled_surf)
+            return scaled_surf
+
+        if isinstance(life_icon, pygame.Surface):
+            scaled_life = _get_scaled_icon(life_icon)
             icon_w = scaled_life.get_width()
             icon_h = scaled_life.get_height()
         else:
@@ -196,27 +229,10 @@ class Info:
             y = HEIGHT - margin - hud_icon_size
             x = WIDTH - margin
             # Renderizar da direita para a esquerda
-            try:
-                counter_font = pygame.font.SysFont("Segoe UI", max(14, int(hud_icon_size * 0.45)), bold=True)
-            except Exception:
-                try:
-                    counter_font = pygame.font.SysFont("Arial", max(14, int(hud_icon_size * 0.45)), bold=True)
-                except Exception:
-                    counter_font = pygame.font.Font(None, max(14, int(hud_icon_size * 0.45)))
-                    try:
-                        if hasattr(counter_font, "set_bold"):
-                            counter_font.set_bold(True)
-                    except Exception:
-                        pass
+            counter_size = max(14, int(hud_icon_size * 0.45))
+            counter_font = Info._get_hud_font(cache, counter_size)
             for idx, img in enumerate(reversed(powerup_icons)):
-                try:
-                    scaled = pygame.transform.smoothscale(
-                        img, (hud_icon_size, hud_icon_size)
-                    )
-                except Exception:
-                    scaled = pygame.transform.scale(img, (hud_icon_size, hud_icon_size))
-                # Garantir fundo transparente também nos ícones de power-up
-                scaled = _transparent_background(scaled)
+                scaled = _get_scaled_icon(img)
                 w = scaled.get_width()
                 x -= w
                 screen.blit(scaled, (x, y))
@@ -230,7 +246,7 @@ class Info:
                         secs = max(0, (rem + FPS - 1) // FPS)
                     except Exception:
                         secs = rem
-                    text_surf = counter_font.render(str(secs), True, (255, 255, 255))
+                    text_surf = Info._render_cached(cache, counter_font, counter_size, str(secs), (255, 255, 255))
                     bg_w = max(16, int(text_surf.get_width() + 8))
                     bg_h = max(14, int(text_surf.get_height()))
                     bg_x = x + w - bg_w

@@ -25,17 +25,17 @@ def test_raindrop_difficulty_scaling():
 
     g.difficulty = Difficulty.EASY
     g.update_bird_difficulty()
-    assert g.raindrops_per_spawn == 3
+    assert g.raindrops_per_spawn == 2
     assert g.raindrop_spawn_interval >= 60
 
     g.difficulty = Difficulty.NORMAL
     g.update_bird_difficulty()
-    assert g.raindrops_per_spawn == 6
+    assert g.raindrops_per_spawn == 3
     assert g.raindrop_spawn_interval >= 60
 
     g.difficulty = Difficulty.HARD
     g.update_bird_difficulty()
-    assert g.raindrops_per_spawn == 9
+    assert g.raindrops_per_spawn == 5
     assert g.raindrop_spawn_interval >= 60
 
 

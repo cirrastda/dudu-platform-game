@@ -1,0 +1,55 @@
+name: CI - Tests, Lint & Syntax
+
+on:
+  push:
+    branches: [ main, "feat/**" ]
+  pull_request:
+    branches: [ main ]
+    types: [ opened, synchronize, reopened ]
+  workflow_dispatch:
+
+jobs:
+  quality-and-tests:
+    name: Syntax, Lint & Pytest
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install system SDL dependencies (for headless Pygame)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install flake8
+
+      - name: Syntax check (compileall)
+        run: |
+          python -m compileall -q main.py bootstrap.py version.py internal tests run_build/android_wsl.py run_build/build.py run_build/build_demo.py run_build/build_release.py
+
+      - name: Lint check (flake8)
+        run: |
+          # Falha em erros críticos de sintaxe, nomes indefinidos e bugs reais
+          flake8 main.py internal tests --select=E9,F63,F7,F82 --show-source --statistics
+          # Relatório informativo de estilo (usa configuração de .flake8)
+          flake8 main.py internal tests --count --statistics || true
+
+      - name: Run automated tests (pytest)
+        env:
+          PYTHONPATH: .
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: |
+          python -m pytest -q

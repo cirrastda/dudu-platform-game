@@ -56,6 +56,9 @@ def test_bullet_destroys_meteor_awards_points():
         image=getattr(g.image, "bullet_img", None),
     )
     g.player.bullets.append(b)
+    # Evitar pontuação extra de pouso na plataforma inicial durante g.update()
+    for plat in getattr(g, "platforms", []):
+        g.platforms_jumped.add(plat.id)
     start_score = g.score
     g.update()
     assert g.score - start_score == 259
